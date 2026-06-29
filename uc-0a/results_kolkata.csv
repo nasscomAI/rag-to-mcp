@@ -1,0 +1,16 @@
+complaint_id,category,priority,reason,flag
+KM-202401,Other,Standard,No category confidently identified from description: 'Heritage lamp post knocked over by delivery vehicle. Not restored.',NEEDS_REVIEW
+KM-202402,Other,Standard,No category confidently identified from description: 'Historic tram road cobblestones broken up by cable laying work.',NEEDS_REVIEW
+KM-202405,Other,Standard,No category confidently identified from description: 'Wedding band playing near Tagore Museum at 11pm. Festival season ongoing.',NEEDS_REVIEW
+KM-202409,Pothole,Standard,Classified as Pothole based on 'pothole' in description,
+KM-202410,Pothole,Standard,Classified as Pothole based on 'pothole' in description,
+KM-202411,Pothole,Standard,Classified as Pothole based on 'pothole' in description,
+KM-202415,Other,Standard,No category confidently identified from description: 'New residential complex draining directly onto public road.',NEEDS_REVIEW
+KM-202418,Waste,Standard,Classified as Waste based on 'waste' in description,
+KM-202421,Road Damage,Urgent,"Classified as Road Damage based on 'hospital', 'fell' in description; severity keyword triggered Urgent priority",
+KM-202422,Other,Standard,No category confidently identified from description: 'Road surface buckled near bridge. Structural concern raised.',NEEDS_REVIEW
+KM-202426,Other,Standard,No category confidently identified from description: 'Heritage residential building exterior defaced by billboard installation.',NEEDS_REVIEW
+KM-202430,Other,Standard,No category confidently identified from description: 'Road subsided near gas pipeline. Gas leak smell reported too.',NEEDS_REVIEW
+KM-202434,Other,Standard,No category confidently identified from description: 'Street paving removed for utility work — heritage stone not replaced.',NEEDS_REVIEW
+KM-202436,Other,Standard,No category confidently identified from description: 'Entire colony substation tripped. Darkness for 3 nights.',NEEDS_REVIEW
+KM-202438,Other,Standard,No category confidently identified from description: 'Street vendors using amplifiers illegally in heritage precinct.',NEEDS_REVIEW
