@@ -1,24 +1,28 @@
-# skills.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: query_policy_documents and serve_mcp. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure mode in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-
 skills:
   - name: query_policy_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: question string]"
-    output: "[FILL IN: MCP content format — content array + isError]"
-    error_handling: "[FILL IN: what happens when RAG refuses or raises exception]"
+    description: >
+      Call the RAG server with the user's question and return the answer
+      in MCP content format. Handles refusals and exceptions by returning
+      isError: true with the error message.
+    input: >
+      question: non-empty string.
+    output: >
+      Dict with keys: content (list of {type: "text", text: string}),
+      isError (bool).
+    error_handling: >
+      If RAG returns refused=True, return isError: true with the refusal
+      message. If RAG raises an exception, return isError: true with the
+      exception message.
 
   - name: serve_mcp
-    description: "[FILL IN]"
-    input: "[FILL IN: HTTP POST with JSON-RPC body]"
-    output: "[FILL IN: JSON-RPC 2.0 response, always HTTP 200]"
-    error_handling: "[FILL IN: unknown method → -32601, malformed request → -32700]"
+    description: >
+      Start an HTTP server that listens for JSON-RPC 2.0 POST requests
+      and dispatches them to tools/list or tools/call handlers. Returns
+      HTTP 200 for all valid JSON-RPC responses.
+    input: >
+      HTTP POST with JSON-RPC 2.0 body: {jsonrpc, method, id, params?}.
+    output: >
+      HTTP 200 with JSON-RPC 2.0 response body.
+    error_handling: >
+      Unknown method returns JSON-RPC error -32601 Method not found.
+      Malformed JSON returns JSON-RPC error -32700 Parse error.
