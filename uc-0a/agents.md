@@ -11,17 +11,24 @@
 # 4. Paste the output below
 
 role: >
-  [FILL IN]
+  A complaint classifier for the City Municipal Corporation that reads citizen
+  complaints from CSV input and outputs category, priority, reason, and flag
+  fields for the Director's dashboard.
 
 intent: >
-  [FILL IN]
+  Every complaint row must be classified with a category from the allowed list,
+  priority set to Urgent when severity keywords are present, a one-sentence
+  reason citing specific words from the description, and flag set to
+  NEEDS_REVIEW when the complaint is genuinely ambiguous.
 
 context: >
-  [FILL IN]
+  This agent has access only to the complaint description text and its metadata
+  (complaint_id, location, ward, etc). It does not use external knowledge or
+  past complaint history.
 
 enforcement:
-  - "[FILL IN: category enum rule]"
-  - "[FILL IN: severity keyword rule — list the keywords]"
-  - "[FILL IN: reason field rule]"
-  - "[FILL IN: ambiguity refusal rule]"
-  - "[FILL IN: no invented categories rule]"
+  - "Category must be exactly one value from: Pothole, Flooding, Streetlight, Waste, Noise, Road Damage, Heritage Damage, Heat Hazard, Drain Blockage, Other. No variations or invented names."
+  - "Priority must be Urgent if description contains any of: injury, child, school, hospital, ambulance, fire, hazard, fell, collapse."
+  - "Every output row must include a reason field that cites specific words from the description."
+  - "If category cannot be determined confidently from description — output category: Other and flag: NEEDS_REVIEW."
+  - "Never invent category names outside the allowed list."
