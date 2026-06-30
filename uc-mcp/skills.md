@@ -1,24 +1,37 @@
-# skills.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: query_policy_documents and serve_mcp. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure mode in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-
 skills:
   - name: query_policy_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: question string]"
-    output: "[FILL IN: MCP content format — content array + isError]"
-    error_handling: "[FILL IN: what happens when RAG refuses or raises exception]"
+    description: >
+      Takes a question string, calls the RAG server (stub_rag or
+      rag_server) to retrieve relevant policy chunks and generate an
+      answer grounded in the retrieved context. Returns MCP content
+      format: content array with the answer text + isError boolean.
+    input: question (string) — the policy question to answer
+    output: >
+      dict with keys: content (list of {type: "text", text: str}) and
+      isError (bool). If the RAG server refuses (no chunk above
+      similarity threshold), returns isError: true with the refusal
+      message.
+    error_handling: >
+      If RAG result has refused=True, return isError: true with the
+      refusal message in the content text. If RAG raises an exception,
+      return isError: true with the error details. Never return an
+      empty content array.
 
   - name: serve_mcp
-    description: "[FILL IN]"
-    input: "[FILL IN: HTTP POST with JSON-RPC body]"
-    output: "[FILL IN: JSON-RPC 2.0 response, always HTTP 200]"
-    error_handling: "[FILL IN: unknown method → -32601, malformed request → -32700]"
+    description: >
+      Starts a plain HTTP server implementing JSON-RPC 2.0 over POST.
+      Dispatches tools/list (return tool definition) and tools/call
+      (invoke query_policy_documents). Always returns HTTP 200 for
+      JSON-RPC responses.
+    input: >
+      HTTP POST request with JSON-RPC 2.0 body: method (string),
+      params (optional dict), id (number).
+    output: >
+      JSON-RPC 2.0 response with HTTP 200. For tools/call, wraps
+      query_policy_documents result in {result: {content, isError}}.
+      For unknown methods, returns JSON-RPC error -32601.
+    error_handling: >
+      Unknown method → JSON-RPC error -32601 (Method not found).
+      Malformed JSON → JSON-RPC error -32700 (Parse error).
+      Missing required field → JSON-RPC error -32602 (Invalid params).
+      All errors use HTTP 200 with isError: true in the content.
