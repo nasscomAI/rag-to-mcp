@@ -70,6 +70,9 @@ def _chunk_text(text: str, max_tokens: int = MAX_TOKENS) -> list[str]:
 
 def chunk_documents(docs_dir: str = DOCS_DIR) -> list[dict]:
     results = []
+    if not os.path.isdir(docs_dir):
+        print(f"Warning: Directory not found: {docs_dir}", file=sys.stderr)
+        return results
     for fname in sorted(os.listdir(docs_dir)):
         if not fname.endswith(".txt"):
             continue
@@ -207,6 +210,8 @@ def query(question: str, llm_call=None) -> dict:
 
 def naive_query(query: str, docs_dir: str, llm_call):
     texts = []
+    if not os.path.isdir(docs_dir):
+        return f"[ERROR] Directory not found: {docs_dir}"
     for fname in sorted(os.listdir(docs_dir)):
         if not fname.endswith(".txt"):
             continue
@@ -224,6 +229,8 @@ def naive_query(query: str, docs_dir: str, llm_call):
         f"Question: {query}\n\n"
         f"Answer:"
     )
+    if llm_call is None:
+        return prompt
     return llm_call(prompt)
 
 
