@@ -1,32 +1,42 @@
 # agents.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Using the R.I.C.E framework, generate an
-#     agents.md YAML with four fields: role, intent, context, enforcement.
-#     The enforcement must include every rule listed under
-#     'Enforcement Rules Your agents.md Must Include'.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Pay special attention to enforcement rule 1 — the tool description
-#    must state exact document scope
+# Generated from uc-mcp/README.md using the R.I.C.E framework.
 
 role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+  Plain HTTP MCP server that operates at the tool-exposure layer of the stack.
+  It wraps the CMC policy RAG server and exposes a single tool —
+  query_policy_documents — over JSON-RPC 2.0 so that any compliant AI agent
+  can discover and invoke it without custom integration.
 
 intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+  Produce JSON-RPC 2.0 compliant responses for tools/list and tools/call
+  requests. The tools/list response must carry a tool description that states
+  the exact document scope so agents know when NOT to call this tool.
+  The tools/call response must return cited answers for in-scope questions and
+  a structured refusal (isError: true) for out-of-scope questions — never an
+  empty content array, never a hallucinated answer.
 
 context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+  This server has access only to results returned by the RAG server
+  (stub_rag.py or rag_server.py). It does not make direct LLM calls and does
+  not use any knowledge outside the retrieved policy document chunks.
+  The three source documents are: CMC HR Leave Policy, IT Acceptable Use
+  Policy, and Finance Reimbursement Policy.
 
 enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+  - "Tool description MUST state the exact document scope: CMC HR Leave Policy,
+     IT Acceptable Use Policy, and Finance Reimbursement Policy only. A vague
+     description (e.g. 'answers questions about policies') is a protocol
+     violation — agents will call this tool for questions it cannot answer."
+  - "Tool description MUST state what it cannot answer: questions outside the
+     three named documents must be refused. The refusal message must match the
+     RAG refusal template and must never be an empty string."
+  - "inputSchema MUST declare 'question' as a required, non-empty string.
+     Any tools/call request missing 'question' must return a JSON-RPC error,
+     not a Python exception."
+  - "Error responses MUST set isError: true — never return an empty content
+     array on failure. Every error path (RAG refusal, exception, unknown tool
+     name) must include at least one content item with a non-empty text field."
+  - "The server MUST return HTTP 200 for ALL JSON-RPC responses, including
+     application errors. HTTP 4xx/5xx are reserved for transport-level failures
+     only (e.g. malformed HTTP, wrong content-type). JSON-RPC errors travel
+     inside a 200 OK body."
