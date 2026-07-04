@@ -12,13 +12,13 @@
 
 skills:
   - name: query_policy_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: question string]"
-    output: "[FILL IN: MCP content format — content array + isError]"
-    error_handling: "[FILL IN: what happens when RAG refuses or raises exception]"
+    description: "Call the RAG server with the provided question and return the response in MCP content format."
+    input: "A non-empty question string about CMC HR, IT, or Finance policies."
+    output: "A MCP response object with a content array and isError boolean."
+    error_handling: "If RAG refuses or throws an exception, return isError: true and include the refusal or error text."
 
   - name: serve_mcp
-    description: "[FILL IN]"
-    input: "[FILL IN: HTTP POST with JSON-RPC body]"
-    output: "[FILL IN: JSON-RPC 2.0 response, always HTTP 200]"
-    error_handling: "[FILL IN: unknown method → -32601, malformed request → -32700]"
+    description: "Start a JSON-RPC 2.0 HTTP service that offers tools/list and tools/call endpoints."
+    input: "HTTP POST requests containing a JSON-RPC 2.0 payload."
+    output: "JSON-RPC 2.0 response objects, always returned with HTTP 200."
+    error_handling: "Unknown method returns JSON-RPC error -32601, parse failures return -32700, and invalid params return -32602."
