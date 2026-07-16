@@ -44,13 +44,19 @@ from llm_adapter import call_llm
 TOOL_DEFINITION = {
     "name": "query_policy_documents",
     "description": (
-        # FILL IN: Describe exactly what this tool covers and what it does not.
-        # Bad:  "Answers questions about policies"
-        # Good: "Answers questions about CMC HR Leave Policy, IT Acceptable Use
-        #        Policy, and Finance Reimbursement Policy only. Returns cited
-        #        answers grounded in retrieved document chunks. Returns a refusal
-        #        for questions outside these three documents."
-        "[FILL IN: specific scope + what it refuses]"
+        "Answers CMC staff questions about exactly three policy documents: "
+        "the HR Leave Policy (leave entitlements, approvals, encashment), "
+        "the IT Acceptable Use Policy (corporate/personal device rules, "
+        "passwords, data handling), and the Finance Reimbursement Policy "
+        "(travel, WFH equipment, training, mobile/internet reimbursement). "
+        "Every answer is grounded in and cites the retrieved document "
+        "chunks (source document + chunk index) — it never answers from "
+        "general knowledge. Do NOT call this tool for questions outside "
+        "these three documents (e.g. budget forecasts, hiring, org "
+        "strategy, flexible-working culture, or anything not covered by "
+        "HR leave, IT acceptable use, or finance reimbursement policy) — "
+        "such questions return isError: true with a refusal message "
+        "instead of a guessed answer."
     ),
     "inputSchema": {
         "type": "object",
@@ -75,11 +81,24 @@ def query_policy_documents(question: str) -> dict:
     - If RAG refuses (no chunks above threshold) → isError: True
     - If RAG raises exception → isError: True with error message
     """
-    raise NotImplementedError(
-        "Implement query_policy_documents using your AI tool.\n"
-        "Hint: call rag_query(question, llm_call=call_llm), "
-        "check result['refused'], format as MCP content response."
-    )
+    if not isinstance(question, str) or not question.strip():
+        return {
+            "content": [{"type": "text", "text": "question is required and must be a non-empty string."}],
+            "isError": True,
+        }
+
+    try:
+        result = rag_query(question, llm_call=call_llm)
+    except Exception as exc:
+        return {
+            "content": [{"type": "text", "text": f"query_policy_documents failed: {exc}"}],
+            "isError": True,
+        }
+
+    return {
+        "content": [{"type": "text", "text": result["answer"]}],
+        "isError": bool(result.get("refused", False)),
+    }
 
 
 # ── SKILL: serve_mcp ─────────────────────────────────────────────────────────
@@ -95,12 +114,56 @@ class MCPHandler(BaseHTTPRequestHandler):
     """
 
     def do_POST(self):
-        raise NotImplementedError(
-            "Implement do_POST using your AI tool.\n"
-            "Hint: read Content-Length, parse JSON body, "
-            "dispatch on method, write JSON-RPC response.\n"
-            "Return HTTP 200 for all JSON-RPC responses including errors."
-        )
+        try:
+            length = int(self.headers.get("Content-Length", 0) or 0)
+            raw_body = self.rfile.read(length) if length else b""
+            try:
+                request = json.loads(raw_body.decode("utf-8")) if raw_body else {}
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                self._send_jsonrpc(self._error(None, -32700, "Parse error: invalid JSON"))
+                return
+
+            req_id = request.get("id")
+            method = request.get("method")
+            params = request.get("params") or {}
+
+            if method == "tools/list":
+                response = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "result": {"tools": [TOOL_DEFINITION]},
+                }
+
+            elif method == "tools/call":
+                tool_name = params.get("name")
+                if tool_name != TOOL_DEFINITION["name"]:
+                    response = self._error(req_id, -32602, f"Invalid params: unknown tool '{tool_name}'")
+                else:
+                    arguments = params.get("arguments") or {}
+                    result = query_policy_documents(arguments.get("question"))
+                    response = {"jsonrpc": "2.0", "id": req_id, "result": result}
+
+            else:
+                response = self._error(req_id, -32601, f"Method not found: {method}")
+
+            self._send_jsonrpc(response)
+
+        except Exception as exc:
+            # Any unexpected failure still comes back as a JSON-RPC error
+            # over HTTP 200, never an unhandled 500.
+            self._send_jsonrpc(self._error(None, -32603, f"Internal error: {exc}"))
+
+    @staticmethod
+    def _error(req_id, code, message):
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+    def _send_jsonrpc(self, payload):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, format, *args):
         # Suppress default HTTP logging — use print for clarity
@@ -114,11 +177,14 @@ def main():
                         help="Port to listen on (default: 8765)")
     args = parser.parse_args()
 
-    # Verify RAG index exists
-    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/stub_chroma_db")
-    if not os.path.exists(db_path):
+    # Verify RAG index exists (whichever backend got imported above)
+    candidate_paths = [
+        os.path.join(os.path.dirname(__file__), "../uc-rag/chroma_db"),
+        os.path.join(os.path.dirname(__file__), "../uc-rag/stub_chroma_db"),
+    ]
+    if not any(os.path.exists(p) for p in candidate_paths):
         print("[mcp_server] WARNING: RAG index not found.")
-        print("[mcp_server] Run first: python3 ../uc-rag/stub_rag.py --build-index")
+        print("[mcp_server] Run first: python3 ../uc-rag/rag_server.py --build-index")
         print("[mcp_server] Starting anyway — queries will fail until index is built.")
 
     server = HTTPServer(("localhost", args.port), MCPHandler)
