@@ -1,25 +1,38 @@
 # skills.md — UC-RAG RAG Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-rag/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: chunk_documents and retrieve_and_answer. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure modes in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Verify error_handling addresses all three failure modes
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: >
+      Loads every .txt file from data/policy-documents/, splits each into
+      sentence-aware chunks capped at 400 tokens, and tags each chunk with
+      its source document name and index within that document.
+    input: >
+      docs_dir (str) — path to the policy-documents directory.
+    output: >
+      list[dict] — one entry per chunk: {doc_name, chunk_index, text, id}.
+      No chunk exceeds 400 tokens; no chunk ends mid-sentence.
+    error_handling: >
+      A missing docs_dir raises FileNotFoundError with the attempted path
+      (fails loudly at index-build time rather than silently indexing zero
+      documents). A file that isn't valid UTF-8 text is skipped with a
+      logged warning naming the file; the remaining documents still index.
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: >
+      Embeds the query, retrieves the top-k chunks from ChromaDB by cosine
+      similarity, filters out anything below the 0.6 threshold, and calls
+      the LLM with only the surviving chunks as context — never the full
+      documents.
+    input: >
+      query (str) — the staff member's policy question.
+    output: >
+      dict — {answer (str), cited_chunks (list of {doc_name, chunk_index,
+      score}), refused (bool)}.
+    error_handling: >
+      If zero chunks score >= 0.6, retrieve_and_answer does not call the
+      LLM at all — it returns the refusal template with refused: True and
+      cited_chunks: [] (the rejected candidates are not cited as sources,
+      since they didn't pass the relevance bar). If the ChromaDB index has
+      not been built yet, it raises a clear RuntimeError instructing the
+      caller to run --build-index first, rather than returning an empty or
+      fabricated answer.
