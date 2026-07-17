@@ -13,13 +13,13 @@
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: Load policy documents and create sentence-aware chunks suitable for embedding and retrieval.
+    input: Path to the policy-documents directory and an optional maximum chunk size of 400 tokens.
+    output: List of chunk dicts containing doc_name, chunk_index, and text.
+    error_handling: Rejects missing document directories, empty document sets, and any individual sentence longer than the configured limit rather than splitting mid-sentence.
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: Embed a question, retrieve the best policy chunks from ChromaDB, and answer from a single grounded source document.
+    input: Non-empty query string, ChromaDB collection, embedder, LLM callable, top-k count, and similarity threshold.
+    output: Dict containing answer, cited_chunks with document/chunk/score metadata, and refused status.
+    error_handling: Returns the refusal template when no chunk scores at least 0.6; rejects empty queries; does not merge chunks from different documents into answer text.
