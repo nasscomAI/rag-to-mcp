@@ -41,6 +41,14 @@ CATEGORY_KEYWORDS = {
     "Drain Blockage": ["drain block", "drainage block", "sewer block", "clogged drain"],
 }
 
+# Severity keywords per the UC-0A README — any match forces Urgent, overriding
+# every other priority signal. Word-boundary matched so "fell" doesn't match
+# "fellow", while "child" is matched with an optional "ren" suffix for "children".
+SEVERITY_PATTERN = re.compile(
+    r"\b(injury|child(?:ren)?|school|hospital|ambulance|fire|hazard|fell|collapse)\b",
+    re.IGNORECASE,
+)
+
 REQUIRED_COLUMNS = {"complaint_id", "description"}
 
 
@@ -74,6 +82,7 @@ def classify_complaint(row: dict) -> dict:
         }
 
     category, matched_keyword = _find_category(description)
+    severity_match = SEVERITY_PATTERN.search(description)
 
     if category is None:
         category = "Other"
@@ -83,7 +92,11 @@ def classify_complaint(row: dict) -> dict:
         flag = ""
         reason = f"Matched '{matched_keyword}' in description, classified as {category}."
 
-    priority = "Standard"
+    if severity_match:
+        priority = "Urgent"
+        reason += f" Severity keyword '{severity_match.group(0)}' triggers Urgent priority."
+    else:
+        priority = "Standard"
 
     return {
         "complaint_id": complaint_id,
