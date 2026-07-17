@@ -1,25 +1,32 @@
 # skills.md — UC-RAG RAG Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-rag/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: chunk_documents and retrieve_and_answer. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure modes in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Verify error_handling addresses all three failure modes
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: >
+      Loads every .txt file from data/policy-documents/, splits each
+      into chunks of at most 400 tokens by accumulating whole sentences
+      (never splitting mid-sentence), and tags each chunk with its
+      source document and index for later citation.
+    input: "path to the policy-documents directory"
+    output: "list of {doc_name, chunk_index, text} dicts, one per chunk, in document order"
+    error_handling: >
+      A missing or empty policy-documents directory raises a clear
+      FileNotFoundError before indexing starts (fail fast rather than
+      silently building an empty index). A file that isn't valid UTF-8
+      text is skipped with a logged warning; the remaining files are
+      still indexed.
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: >
+      Embeds the query with sentence-transformers, retrieves the top-3
+      chunks from ChromaDB by cosine similarity, filters out chunks
+      below the 0.6 threshold, and calls the LLM with only the
+      surviving chunks as context. Groups citations by source document
+      when the retrieved set spans more than one document.
+    input: "query string"
+    output: "{answer: str, cited_chunks: [{doc_name, chunk_index, score}], refused: bool}"
+    error_handling: >
+      If zero chunks pass the 0.6 threshold, refused is set to True and
+      answer is set to the exact refusal template listing whatever
+      chunks were retrieved (even though they didn't pass) so the user
+      can see what was considered. The LLM is never called in this case.
