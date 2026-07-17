@@ -12,13 +12,13 @@
 
 skills:
   - name: query_policy_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: question string]"
-    output: "[FILL IN: MCP content format — content array + isError]"
-    error_handling: "[FILL IN: what happens when RAG refuses or raises exception]"
+    description: "Calls the RAG server (rag_server.py, falling back to stub_rag.py) with the caller's question and formats the result as MCP content — a real answer when grounded, or an explicit error when refused or scoped incorrectly."
+    input: "question string (from tools/call arguments.question)"
+    output: "dict: {content: [{type: 'text', text: <answer or refusal message>}], isError: bool}"
+    error_handling: "Empty/missing question -> isError: true with a validation message before RAG is even called. RAG refusal (result['refused']) -> isError: true with the refusal template as the content text. Any exception from the RAG layer -> isError: true with the exception message, never an empty content array."
 
   - name: serve_mcp
-    description: "[FILL IN]"
-    input: "[FILL IN: HTTP POST with JSON-RPC body]"
-    output: "[FILL IN: JSON-RPC 2.0 response, always HTTP 200]"
-    error_handling: "[FILL IN: unknown method → -32601, malformed request → -32700]"
+    description: "Starts a plain HTTP server (Python stdlib only) on a configurable port and handles JSON-RPC 2.0 requests for tools/list and tools/call."
+    input: "HTTP POST to / with a JSON-RPC 2.0 request body: {jsonrpc, method, id, params?}"
+    output: "JSON-RPC 2.0 response body, always returned with HTTP status 200"
+    error_handling: "Unknown method -> JSON-RPC error -32601. Malformed/non-JSON body -> JSON-RPC error -32700. Unknown tool name in tools/call -> JSON-RPC error -32602 (invalid params). All of these are still delivered over HTTP 200 per the transport-vs-application-error rule in agents.md."
