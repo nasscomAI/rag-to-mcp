@@ -1,0 +1,16 @@
+complaint_id,category,priority,reason,flag
+GH-202401,Flooding,Urgent,"category is Flooding because the description contains ""flooded""; priority is Urgent because the description contains severity keyword ""Ambulance"".",
+GH-202402,Flooding,Standard,"category is Flooding because the description contains ""flooded"", but it also indicates Drain Blockage; priority is Standard because no severity keyword was found.",NEEDS_REVIEW
+GH-202406,Drain Blockage,Standard,"category is Drain Blockage because the description contains ""drain 100% blocked""; priority is Standard because no severity keyword was found.",
+GH-202407,Drain Blockage,Standard,"category is Drain Blockage because the description contains ""Drain blocked""; priority is Standard because no severity keyword was found.",
+GH-202410,Pothole,Standard,"category is Pothole because the description contains ""Potholes""; priority is Standard because no severity keyword was found.",
+GH-202411,Pothole,Standard,"category is Pothole because the description contains ""Pothole""; priority is Standard because no severity keyword was found.",
+GH-202412,Pothole,Urgent,"category is Pothole because the description contains ""potholes""; priority is Urgent because the description contains severity keyword ""School"".",
+GH-202417,Heritage Damage,Standard,"category is Heritage Damage because the description contains ""Heritage"", but it also indicates Waste; priority is Standard because no severity keyword was found.",NEEDS_REVIEW
+GH-202420,Noise,Standard,"category is Noise because the description contains ""drilling""; priority is Standard because no severity keyword was found.",
+GH-202422,Road Damage,Standard,"category is Road Damage because the description contains ""Road collapsed""; priority is Standard because no severity keyword was found.",
+GH-202424,Flooding,Standard,"category is Flooding because the description contains ""floods""; priority is Standard because no severity keyword was found.",
+GH-202428,Waste,Standard,"category is Waste because the description contains ""waste""; priority is Standard because no severity keyword was found.",
+GH-202432,Noise,Standard,"category is Noise because the description contains ""idling""; priority is Standard because no severity keyword was found.",
+GH-202448,Drain Blockage,Standard,"category is Drain Blockage because the description contains ""Main drain blocked"", but it also indicates Flooding; priority is Standard because no severity keyword was found.",NEEDS_REVIEW
+GH-202438,Other,Standard,category is Other because the description has no supported category indicators; priority is Standard because no severity keyword was found.,NEEDS_REVIEW
