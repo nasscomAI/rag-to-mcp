@@ -42,7 +42,9 @@ def call_llm(prompt: str) -> str:
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
+        # gemini-1.5-flash was retired by Google; gemini-2.0-flash is the
+        # current stable free-tier equivalent.
+        model = genai.GenerativeModel("gemini-2.0-flash")
         response = model.generate_content(prompt)
         return response.text
     except ImportError:
