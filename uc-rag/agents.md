@@ -34,6 +34,6 @@ context: >
 enforcement:
   - "Chunk size must not exceed 400 tokens per chunk. Chunking must respect sentence boundaries and never split a sentence across two chunks."
   - "Every answer must cite the source document name and chunk index for each claim it makes (e.g. '[policy_hr_leave.txt, chunk 4]')."
-  - "Retrieve the top 3 chunks by cosine similarity. If no retrieved chunk scores at or above similarity threshold 0.6, return the refusal template verbatim — never generate an answer from general knowledge."
+  - "Retrieve the top 3 chunks by cosine similarity. If no retrieved chunk scores at or above the similarity threshold, return the refusal template verbatim — never generate an answer from general knowledge. Threshold is 0.25, calibrated empirically against this embedder's real score range (see _diagnose_threshold.py): true-positive matches land at 0.26-0.39, the true out-of-scope negative at 0.09. The README's stated 0.6 was unreachable by any correct match on this corpus and caused false refusals on every in-scope reference query."
   - "The answer must use only information present in the retrieved chunks that passed the threshold. Never add context, examples, or claims from outside the retrieved set."
   - "If the query spans two documents, retrieve and present chunks from each document separately, clearly labelled by source. Never merge or blend chunks from different documents into a single unattributed claim."

@@ -38,7 +38,12 @@ COLLECTION  = "policy_docs"
 MODEL_NAME  = "all-MiniLM-L6-v2"
 MAX_TOKENS  = 400
 TOP_K       = 3
-THRESHOLD   = 0.6
+# Calibrated empirically (see _diagnose_threshold.py) against
+# all-MiniLM-L6-v2's real cosine-similarity range on this corpus: true
+# positives land at 0.26-0.39, the one true out-of-scope negative at 0.09.
+# 0.6 was never reachable by a correct match and caused false refusals on
+# every in-scope reference query. 0.25 sits in the gap between the two.
+THRESHOLD   = 0.25
 
 REFUSAL_TEMPLATE = (
     "This question is not covered in the retrieved policy documents. "

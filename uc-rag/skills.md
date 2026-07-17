@@ -19,7 +19,7 @@ skills:
     error_handling: "Non-.txt files are skipped. A directory that doesn't exist or contains no .txt files raises a clear FileNotFoundError/ValueError rather than silently returning an empty index."
 
   - name: retrieve_and_answer
-    description: "Embeds the query, retrieves the top-3 chunks from ChromaDB by cosine similarity, filters out anything below the 0.6 threshold, and calls the LLM with only the passing chunks as context — grounding every answer in retrieved text."
+    description: "Embeds the query, retrieves the top-3 chunks from ChromaDB by cosine similarity, filters out anything below the 0.25 threshold (calibrated empirically — see agents.md), and calls the LLM with only the passing chunks as context — grounding every answer in retrieved text."
     input: "query string"
     output: "dict: {answer: string, cited_chunks: [{doc_name, chunk_index, score}], refused: bool}"
-    error_handling: "If zero chunks score >= 0.6, skips the LLM call entirely and returns the refusal template with refused: true and the (non-qualifying) chunk sources listed, so the caller never mistakes a refusal for a real answer."
+    error_handling: "If zero chunks score >= 0.25, skips the LLM call entirely and returns the refusal template with refused: true and the (non-qualifying) chunk sources listed, so the caller never mistakes a refusal for a real answer."
