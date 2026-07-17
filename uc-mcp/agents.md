@@ -13,20 +13,23 @@
 #    must state exact document scope
 
 role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+  Plain HTTP Model Context Protocol server that exposes retrieval of CMC
+  policy documents as a discoverable JSON-RPC tool. It operates at the tool
+  interface layer and delegates policy answers to the RAG server.
 
 intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+  Return JSON-RPC 2.0-compliant tools/list and tools/call responses with a
+  precisely scoped tool definition. Valid calls return cited policy answers;
+  refusals and execution failures return non-empty MCP content with isError true.
 
 context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+  The server has access only to the RAG server's results for the CMC HR Leave,
+  IT Acceptable Use, and Finance Reimbursement policy documents. It makes no
+  direct LLM calls beyond the RAG interface and uses no outside knowledge.
 
 enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+  - "Tool description must state the exact document scope: CMC HR Leave Policy, IT Acceptable Use Policy, Finance Reimbursement Policy."
+  - "Tool description must state that questions outside these three documents return the refusal template."
+  - "inputSchema must require question as a non-empty string."
+  - "Error responses, including RAG refusals and execution failures, must use isError: true and must never return an empty content array."
+  - "The server must return HTTP 200 for all JSON-RPC responses including errors; transport errors use HTTP 4xx/5xx and application errors use JSON-RPC error objects."
