@@ -202,11 +202,16 @@ def main():
                         help="Port to listen on (default: 8765)")
     args = parser.parse_args()
 
-    # Verify RAG index exists
-    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/stub_chroma_db")
+    # Verify RAG index exists — check whichever backend actually got imported
+    # above (participant's rag_server.py uses ./chroma_db; the stub uses
+    # ./stub_chroma_db). Checking the wrong one here was a copy-paste leftover
+    # from the starter file that produced a false "index not found" warning
+    # even when the real index was present.
+    index_dirname = "chroma_db" if rag_query.__module__ == "rag_server" else "stub_chroma_db"
+    db_path = os.path.join(os.path.dirname(__file__), f"../uc-rag/{index_dirname}")
     if not os.path.exists(db_path):
         print("[mcp_server] WARNING: RAG index not found.")
-        print("[mcp_server] Run first: python3 ../uc-rag/stub_rag.py --build-index")
+        print(f"[mcp_server] Run first: python3 ../uc-rag/{'rag_server' if rag_query.__module__ == 'rag_server' else 'stub_rag'}.py --build-index")
         print("[mcp_server] Starting anyway — queries will fail until index is built.")
 
     server = HTTPServer(("localhost", args.port), MCPHandler)
