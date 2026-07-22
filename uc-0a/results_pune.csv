@@ -1,0 +1,16 @@
+complaint_id,category,priority,reason,flag
+PM-202401,Pothole,Standard,Matched 'Pothole' on keyword(s): pothole.,
+PM-202402,Pothole,Urgent,"Matched 'Pothole' on keyword(s): pothole. Marked Urgent — severity keyword(s): child, school.",
+PM-202406,Flooding,Standard,"Matched 'Flooding' on keyword(s): flood, flooded, knee-deep, stranded.",
+PM-202408,Flooding,Standard,"Matched 'Flooding' on keyword(s): flood, flooded.",
+PM-202410,Streetlight,Standard,"Matched 'Streetlight' on keyword(s): streetlight, lights out.",
+PM-202411,Streetlight,Urgent,"Matched 'Streetlight' on keyword(s): streetlight, flickering, sparking. Marked Urgent — severity keyword(s): hazard.",
+PM-202413,Waste,Standard,"Matched 'Waste' on keyword(s): garbage, overflowing.",
+PM-202418,Noise,Standard,Matched 'Noise' on keyword(s): music.,
+PM-202419,Road Damage,Standard,"Matched 'Road Damage' on keyword(s): road surface, cracked, sinking.",
+PM-202420,Road Damage,Urgent,Matched 'Road Damage' on keyword(s): manhole. Marked Urgent — severity keyword(s): injury.,
+PM-202427,Flooding,Standard,Matched 'Flooding' on keyword(s): flood.,
+PM-202428,Waste,Standard,Matched 'Waste' on keyword(s): dead animal.,
+PM-202430,Other,Standard,"Ambiguous between Heritage Damage and Streetlight (matched keyword(s): heritage, lights out).",NEEDS_REVIEW
+PM-202433,Waste,Standard,"Matched 'Waste' on keyword(s): waste, dumped.",
+PM-202446,Road Damage,Urgent,"Matched 'Road Damage' on keyword(s): footpath, tiles broken, upturned. Marked Urgent — severity keyword(s): fell.",
