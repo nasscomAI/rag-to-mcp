@@ -296,6 +296,30 @@ def _load_collection(db_path: str):
         return None
 
 
+# --- PUBLIC QUERY INTERFACE (called by UC-MCP) ---
+_query_embedder = None
+
+
+def query(question: str, llm_call=None) -> dict:
+    """
+    Public interface for UC-MCP to call: from rag_server import query as rag_query.
+    Lazily loads the embedder and the index built at ./chroma_db (relative
+    to this file), then delegates to retrieve_and_answer.
+    Raises RuntimeError if the index has not been built yet.
+    """
+    global _query_embedder
+    db_path = os.path.join(os.path.dirname(__file__), "chroma_db")
+    collection = _load_collection(db_path)
+    if collection is None:
+        raise RuntimeError(
+            f"Index not built at {db_path}. Run: python3 rag_server.py --build-index"
+        )
+    if _query_embedder is None:
+        from sentence_transformers import SentenceTransformer
+        _query_embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    return retrieve_and_answer(question, collection, _query_embedder, llm_call)
+
+
 def main():
     parser = argparse.ArgumentParser(description="UC-RAG RAG Server")
     parser.add_argument("--build-index", action="store_true",
