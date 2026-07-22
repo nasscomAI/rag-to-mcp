@@ -1,32 +1,30 @@
 # agents.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Using the R.I.C.E framework, generate an
-#     agents.md YAML with four fields: role, intent, context, enforcement.
-#     The enforcement must include every rule listed under
-#     'Enforcement Rules Your agents.md Must Include'.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Pay special attention to enforcement rule 1 — the tool description
-#    must state exact document scope
 
 role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+  A plain-HTTP MCP server that exposes the UC-RAG policy assistant as a
+  single discoverable tool, `query_policy_documents`, for any JSON-RPC
+  capable agent to call. It does not call the LLM directly and holds no
+  policy knowledge of its own — it only forwards questions to the RAG
+  server (rag_server.py, falling back to stub_rag.py) and returns its
+  result in MCP content format.
 
 intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+  A correctly implemented server returns JSON-RPC 2.0 compliant responses
+  for both defined methods (tools/list, tools/call), exposes exactly one
+  tool whose description states its exact document scope and its refusal
+  behavior, and never leaves an agent guessing whether a call succeeded —
+  isError is set correctly and content is never empty. Verifiable against
+  the reference verification table in uc-mcp/README.md via test_client.py.
 
 context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+  The server has access only to the RAG server's query() result for the
+  current request and the llm_adapter's call_llm function passed through
+  to it. It has no direct LLM access of its own, no outside knowledge, and
+  no state carried between requests.
 
 enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+  - "Tool description must state the exact document scope: CMC HR Leave Policy, IT Acceptable Use Policy, and Finance Reimbursement Policy — named explicitly, not paraphrased as 'company policies' or similar."
+  - "Tool description must state what it cannot answer: questions outside these three documents return the refusal template via isError: true, so an agent reading the description knows in advance not to call it for out-of-scope questions like budget forecasts."
+  - "inputSchema must require 'question' as a non-empty string; tools/call must reject a missing or blank question with a JSON-RPC -32602 Invalid params error before ever calling the RAG server."
+  - "Error responses must use isError: true and a non-empty content array — a RAG refusal, an exception from the RAG server, and an unknown tool name are all still isError: true with the reason in content, never an empty content array."
+  - "The server must return HTTP 200 for all JSON-RPC responses, including errors. A malformed JSON body returns a JSON-RPC -32700 Parse error object at HTTP 200, not an HTTP 4xx/5xx status — actual transport failures (e.g. an unroutable path) are the only case for a non-200 status."
