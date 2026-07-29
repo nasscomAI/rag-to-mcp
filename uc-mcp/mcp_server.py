@@ -44,13 +44,10 @@ from llm_adapter import call_llm
 TOOL_DEFINITION = {
     "name": "query_policy_documents",
     "description": (
-        # FILL IN: Describe exactly what this tool covers and what it does not.
-        # Bad:  "Answers questions about policies"
-        # Good: "Answers questions about CMC HR Leave Policy, IT Acceptable Use
-        #        Policy, and Finance Reimbursement Policy only. Returns cited
-        #        answers grounded in retrieved document chunks. Returns a refusal
-        #        for questions outside these three documents."
-        "[FILL IN: specific scope + what it refuses]"
+        "Answers questions about the CMC HR Leave Policy, IT Acceptable Use Policy, "
+        "and Finance Reimbursement Policy only. Returns answers grounded in the "
+        "retrieved policy chunks and cites the source document and chunk. Questions "
+        "outside these three documents return a refusal response."
     ),
     "inputSchema": {
         "type": "object",
@@ -75,11 +72,45 @@ def query_policy_documents(question: str) -> dict:
     - If RAG refuses (no chunks above threshold) → isError: True
     - If RAG raises exception → isError: True with error message
     """
-    raise NotImplementedError(
-        "Implement query_policy_documents using your AI tool.\n"
-        "Hint: call rag_query(question, llm_call=call_llm), "
-        "check result['refused'], format as MCP content response."
-    )
+    if not isinstance(question, str) or not question.strip():
+        return {
+            "content": [
+                {"type": "text", "text": "Invalid input: question must be a non-empty string."}
+            ],
+            "isError": True,
+        }
+
+    try:
+        result = rag_query(question, llm_call=call_llm)
+    except Exception as exc:
+        return {
+            "content": [{"type": "text", "text": f"Error: {exc}"}],
+            "isError": True,
+        }
+
+    if result.get("refused"):
+        refusal_text = result.get("answer") or "Question is outside the supported policy scope."
+        return {
+            "content": [{"type": "text", "text": refusal_text}],
+            "isError": True,
+        }
+
+    answer = result.get("answer", "")
+    cited_chunks = result.get("cited_chunks", [])
+
+    if cited_chunks:
+        citations = "\n".join(
+            f"- {chunk['doc_name']} :: chunk {chunk['chunk_index']} (score {chunk['score']})"
+            for chunk in cited_chunks
+        )
+        text = f"{answer}\n\nCited chunks:\n{citations}"
+    else:
+        text = answer
+
+    return {
+        "content": [{"type": "text", "text": text}],
+        "isError": False,
+    }
 
 
 # ── SKILL: serve_mcp ─────────────────────────────────────────────────────────
@@ -87,20 +118,82 @@ class MCPHandler(BaseHTTPRequestHandler):
     """
     HTTP request handler implementing JSON-RPC 2.0.
     Handles POST requests to / with JSON-RPC body.
-
-    Implement:
-    - tools/list  → return TOOL_DEFINITION
-    - tools/call  → call query_policy_documents, return result
-    - unknown methods → JSON-RPC error -32601
     """
 
     def do_POST(self):
-        raise NotImplementedError(
-            "Implement do_POST using your AI tool.\n"
-            "Hint: read Content-Length, parse JSON body, "
-            "dispatch on method, write JSON-RPC response.\n"
-            "Return HTTP 200 for all JSON-RPC responses including errors."
-        )
+        length = int(self.headers.get("Content-Length", "0"))
+        body_bytes = self.rfile.read(length) if length else b""
+
+        try:
+            payload = json.loads(body_bytes.decode("utf-8"))
+        except (UnicodeDecodeError, json.JSONDecodeError):
+            response = self._jsonrpc_error(None, -32700, "Parse error")
+            self._send_jsonrpc(response)
+            return
+
+        if not isinstance(payload, dict):
+            response = self._jsonrpc_error(None, -32700, "Parse error")
+            self._send_jsonrpc(response)
+            return
+
+        req_id = payload.get("id")
+        if payload.get("jsonrpc") != "2.0":
+            response = self._jsonrpc_error(req_id, -32600, "Invalid Request")
+            self._send_jsonrpc(response)
+            return
+
+        method = payload.get("method")
+        if method == "tools/list":
+            response = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {"tools": [TOOL_DEFINITION]},
+            }
+            self._send_jsonrpc(response)
+            return
+
+        if method == "tools/call":
+            params = payload.get("params", {})
+            if not isinstance(params, dict):
+                response = self._jsonrpc_error(req_id, -32600, "Invalid Request")
+                self._send_jsonrpc(response)
+                return
+
+            name = params.get("name")
+            if name != "query_policy_documents":
+                response = self._jsonrpc_error(req_id, -32601, "Method not found")
+                self._send_jsonrpc(response)
+                return
+
+            arguments = params.get("arguments", {})
+            if not isinstance(arguments, dict):
+                response = self._jsonrpc_error(req_id, -32600, "Invalid Request")
+                self._send_jsonrpc(response)
+                return
+
+            question = arguments.get("question")
+            result = query_policy_documents(question)
+            response = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": result,
+            }
+            self._send_jsonrpc(response)
+            return
+
+        response = self._jsonrpc_error(req_id, -32601, "Method not found")
+        self._send_jsonrpc(response)
+
+    def _jsonrpc_error(self, req_id, code: int, message: str) -> dict:
+        return {"jsonrpc": "2.0", "id": req_id, "error": {"code": code, "message": message}}
+
+    def _send_jsonrpc(self, payload: dict):
+        body = json.dumps(payload).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
 
     def log_message(self, format, *args):
         # Suppress default HTTP logging — use print for clarity
@@ -115,7 +208,7 @@ def main():
     args = parser.parse_args()
 
     # Verify RAG index exists
-    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/stub_chroma_db")
+    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/chroma_db")
     if not os.path.exists(db_path):
         print("[mcp_server] WARNING: RAG index not found.")
         print("[mcp_server] Run first: python3 ../uc-rag/stub_rag.py --build-index")

@@ -1,25 +1,14 @@
 # skills.md — UC-RAG RAG Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-rag/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: chunk_documents and retrieve_and_answer. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure modes in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Verify error_handling addresses all three failure modes
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: "Load policy documents from the policy-documents directory, split them into sentence-aware chunks no larger than 400 tokens, and return chunk metadata for retrieval."
+    input: "A path to the policy-documents directory containing policy text files."
+    output: "A list of chunk dictionaries with doc_name, chunk_index, and text fields."
+    error_handling: "If a file is missing or unreadable, skip it, log the issue, and continue with the remaining documents."
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: "Embed a user query, retrieve the top relevant chunks from ChromaDB using cosine similarity, and return a grounded answer with citations."
+    input: "A query string entered by the user."
+    output: "An answer string plus a list of cited chunks with document names and chunk indexes."
+    error_handling: "If no retrieved chunks score above 0.6, return the refusal template instead of answering from general knowledge."
