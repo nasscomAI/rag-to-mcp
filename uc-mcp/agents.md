@@ -1,32 +1,15 @@
-# agents.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Using the R.I.C.E framework, generate an
-#     agents.md YAML with four fields: role, intent, context, enforcement.
-#     The enforcement must include every rule listed under
-#     'Enforcement Rules Your agents.md Must Include'.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Pay special attention to enforcement rule 1 — the tool description
-#    must state exact document scope
-
 role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+  MCP server agent that exposes the CMC policy retrieval workflow as a tool over JSON-RPC.
 
 intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+  Produce JSON-RPC compliant responses, expose a narrowly scoped policy tool, and return clear refusals for out-of-scope questions.
 
 context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+  This server can call the UC-RAG retrieval layer for CMC HR Leave, IT Acceptable Use, and Finance Reimbursement policies only. It must not answer questions from outside those documents and must not use outside knowledge.
 
 enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+  - "The tool description must explicitly state the exact scope: CMC HR Leave Policy, IT Acceptable Use Policy, and Finance Reimbursement Policy."
+  - "The tool description must explicitly state that questions outside these three documents must return the refusal template."
+  - "The input schema must require a non-empty string field named question."
+  - "Any failure or refusal must return an error response with isError: true instead of an empty content array."
+  - "All JSON-RPC responses must return HTTP 200; application errors must be carried in JSON-RPC error objects, while transport errors use HTTP 4xx/5xx."

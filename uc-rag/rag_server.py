@@ -268,6 +268,22 @@ def naive_query(query: str, docs_dir: str, llm_call):
     return llm_call(prompt) if llm_call else combined_context
 
 
+def query(question: str, llm_call=None) -> dict:
+    """
+    Public interface for UC-MCP and other callers.
+    Returns: {answer, cited_chunks, refused}
+    """
+    docs_dir = _resolve_path(DOCS_DIR)
+    db_path = _resolve_path(DB_PATH)
+
+    collection = get_collection(db_path)
+    if collection is None:
+        collection = build_index(docs_dir, db_path)
+
+    embedder = get_embedder()
+    return retrieve_and_answer(question, collection, embedder, llm_call)
+
+
 def main():
     parser = argparse.ArgumentParser(description="UC-RAG RAG Server")
     parser.add_argument("--build-index", action="store_true",
