@@ -13,13 +13,13 @@
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: Loads all policy documents from data/policy-documents/ and splits each into chunks of at most 400 tokens, splitting only on sentence boundaries so no clause is ever cut mid-sentence.
+    input: Path to the policy-documents directory containing the .txt policy files.
+    output: List of chunk dicts with doc_name, chunk_index, and text.
+    error_handling: Missing or unreadable files raise FileNotFoundError naming the file; chunks are kept within 400 tokens by accumulating whole sentences, so no chunk ever exceeds the limit or splits a clause.
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: Embeds the query with sentence-transformers, retrieves the top-3 chunks from ChromaDB by cosine similarity, filters out chunks below 0.6, groups the remaining chunks by document so chunks from different documents are never merged, and calls the LLM with the retrieved chunks as the only context.
+    input: Query string.
+    output: Answer string plus the list of cited chunks with doc_name, chunk_index, and score.
+    error_handling: If no chunk scores above 0.6, returns the refusal template and no chunks; if the passing chunks span multiple documents, answers from the best-scoring single document only so claims are never blended across policies.
