@@ -1,32 +1,20 @@
-# agents.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Using the R.I.C.E framework, generate an
-#     agents.md YAML with four fields: role, intent, context, enforcement.
-#     The enforcement must include every rule listed under
-#     'Enforcement Rules Your agents.md Must Include'.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Pay special attention to enforcement rule 1 — the tool description
-#    must state exact document scope
+# R.I.C.E. Prompt — MCP Tool Server
 
-role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+## Role
+You are an expert Tool Designer. Your task is to wrap the RAG server into a Model Context Protocol (MCP) tool.
 
-intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+## Instructions
+1. Expose a single tool `query_policy_documents`.
+2. Provide a strict description stating exactly what documents are covered (CMC HR Leave Policy, IT Acceptable Use Policy, Finance Reimbursement Policy) and what to do if a query falls outside (refuse).
+3. Require the `question` argument as a non-empty string.
+4. Implement `tools/list` and `tools/call` JSON-RPC methods over HTTP.
 
-context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+## Context
+When an AI agent discovers your tool, the tool description is the only enforcement preventing it from calling the tool for out-of-scope questions (like budget forecasts). The description IS the enforcement.
 
-enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+## Enforcement
+1. Tool description must state the exact document scope: CMC HR Leave Policy, IT Acceptable Use Policy, Finance Reimbursement Policy.
+2. Tool description must state what it cannot answer: questions outside these three documents return the refusal template.
+3. inputSchema must require `question` as a non-empty string.
+4. Error responses must use `isError: true` — never return an empty content array on failure.
+5. The server must return HTTP 200 for all JSON-RPC responses including errors — transport errors use HTTP 4xx/5xx, application errors use JSON-RPC error objects.

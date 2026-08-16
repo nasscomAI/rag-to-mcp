@@ -17,6 +17,7 @@ import urllib.request
 import urllib.error
 import sys
 
+sys.stdout.reconfigure(encoding='utf-8')
 
 def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1) -> dict:
     """Send a JSON-RPC request to the MCP server."""
