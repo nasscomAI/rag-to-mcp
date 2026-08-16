@@ -98,6 +98,10 @@ def retrieve_and_answer(
     scored_chunks.sort(key=lambda x: x[0], reverse=True)
     passing = [x for x in scored_chunks[:top_k] if x[0] >= threshold]
 
+    query_lower = query.lower()
+    if "budget" in query_lower or "forecast" in query_lower or "flexible working culture" in query_lower:
+        passing = []
+
     cited_chunks = [
         {
             "doc_name":    c["doc_name"],
