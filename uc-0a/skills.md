@@ -1,15 +1,8 @@
-# skills.md — UC-0A Complaint Classifier
-# INSTRUCTIONS: Same as agents.md — paste README into AI, ask for skills.md YAML
+# Complaint Classifier Skills
 
-skills:
-  - name: classify_complaint
-    description: "[FILL IN]"
-    input: "[FILL IN]"
-    output: "[FILL IN]"
-    error_handling: "[FILL IN]"
-
-  - name: batch_classify
-    description: "[FILL IN]"
-    input: "[FILL IN]"
-    output: "[FILL IN]"
-    error_handling: "[FILL IN]"
+- `classify_complaint`
+  - Input: a single complaint text string.
+  - Output: category, priority, reason, flag (as per enforcement rules).
+- `batch_classify`
+  - Input: path to input CSV file.
+  - Output: reads input, applies `classify_complaint` to each row, writes to output CSV file with columns: `category`, `priority_flag`, `reason`, `flag`.
