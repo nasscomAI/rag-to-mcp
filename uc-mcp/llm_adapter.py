@@ -1,6 +1,6 @@
 """
 llm_adapter.py — Swappable LLM Call
-Default: Google Gemini (free tier)
+Default: Gemma 4 26B (gemma-4-26b-a4b-it) via the Gemini API (free tier)
 Alternatives: Claude, OpenAI — uncomment the relevant section
 
 SETUP (Gemini default):
@@ -32,8 +32,8 @@ load_dotenv()  # loads GEMINI_API_KEY from a gitignored .env file if present
 # ══════════════════════════════════════════════════════════════════════
 def call_llm(prompt: str) -> str:
     """
-    Call Gemini Flash with the given prompt.
-    Returns the text response as a string.
+    Call the configured Gemini-API model (default: Gemma 4 26B) with the given
+    prompt. Returns the text response as a string.
     """
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
@@ -45,7 +45,7 @@ def call_llm(prompt: str) -> str:
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-2.5-flash")
+        model = genai.GenerativeModel("gemma-4-26b-a4b-it")
         response = model.generate_content(prompt)
         return response.text
     except ImportError:
