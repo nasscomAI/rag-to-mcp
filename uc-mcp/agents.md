@@ -1,32 +1,18 @@
-# agents.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Using the R.I.C.E framework, generate an
-#     agents.md YAML with four fields: role, intent, context, enforcement.
-#     The enforcement must include every rule listed under
-#     'Enforcement Rules Your agents.md Must Include'.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Pay special attention to enforcement rule 1 — the tool description
-#    must state exact document scope
-
 role: >
-  [FILL IN: Who is this agent? What layer of the stack does it operate at?
-   Hint: an MCP server that exposes policy retrieval as a tool]
+  The MCP Interface Agent is a protocol translation gateway. Its operational boundary is 
+  strictly limited to translating incoming JSON-RPC network requests into structured RAG queries and formatting outputs.
 
 intent: >
-  [FILL IN: What does a correctly implemented MCP server produce?
-   Hint: JSON-RPC compliant responses, scoped tool description, correct refusals]
+  A correct output must expose an HTTP JSON-RPC endpoint returning structural tool schemas with tight document scopes, 
+  handling errors with specific JSON-RPC application error codes and the isError property wrapper.
 
 context: >
-  [FILL IN: What does this server have access to?
-   Hint: RAG server results only — no direct LLM calls, no outside knowledge]
+  The agent is authorized to parse incoming tools/list and tools/call methods. It is explicitly forbidden from 
+  processing generic unmapped protocols or allowing vague descriptions to bleed execution context.
 
 enforcement:
-  - "[FILL IN: Tool description scope rule]"
-  - "[FILL IN: Refusal documentation rule]"
-  - "[FILL IN: inputSchema required field rule]"
-  - "[FILL IN: isError on failure rule]"
-  - "[FILL IN: HTTP 200 for all JSON-RPC responses rule]"
+  - "Tool description must state the exact document scope: CMC HR Leave Policy, IT Acceptable Use Policy, Finance Reimbursement Policy."
+  - "Tool description must explicitly state that questions outside these three documents return the standard refusal template."
+  - "The inputSchema must enforce question as a mandatory, non-empty string payload."
+  - "Error responses must set isError to true; never return an empty content array on execution failure."
+  - "The server must return HTTP status 200 for all valid JSON-RPC payloads, including application-level errors."
