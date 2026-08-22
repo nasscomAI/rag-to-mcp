@@ -1,24 +1,30 @@
 # skills.md — UC-MCP MCP Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-mcp/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: query_policy_documents and serve_mcp. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure mode in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
 
 skills:
   - name: query_policy_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: question string]"
-    output: "[FILL IN: MCP content format — content array + isError]"
-    error_handling: "[FILL IN: what happens when RAG refuses or raises exception]"
+    description: >
+      Answers employee policy questions grounded only in the CMC HR Leave Policy,
+      IT Acceptable Use Policy, and Finance Reimbursement Policy. Returns cited
+      answers (source document + chunk). Refuses, with isError=true, any question
+      outside those three documents and never answers from outside knowledge.
+    input: question (string, non-empty)
+    output: >
+      {content: [{type: "text", text: str}], isError: bool}
+    error_handling: >
+      If question is empty/whitespace, return isError:true with a refusal message.
+      If the RAG server returns refused=true, return the refusal text with
+      isError:true. If the RAG server raises an exception, return the error message
+      with isError:true. Never return an empty content array on failure.
 
   - name: serve_mcp
-    description: "[FILL IN]"
-    input: "[FILL IN: HTTP POST with JSON-RPC body]"
-    output: "[FILL IN: JSON-RPC 2.0 response, always HTTP 200]"
-    error_handling: "[FILL IN: unknown method → -32601, malformed request → -32700]"
+    description: >
+      Starts the plain-HTTP JSON-RPC 2.0 MCP server on a configurable port
+      (default 8765) and dispatches requests to the defined tools.
+    input: HTTP POST with a JSON-RPC 2.0 body (method, id, params)
+    output: >
+      JSON-RPC 2.0 response (result or error) returned with HTTP 200 for all
+      application-level responses.
+    error_handling: >
+      Unknown method -> JSON-RPC error -32601. Malformed/non-JSON body -> -32700.
+      Unknown tool name in tools/call -> -32602. Transport errors use HTTP 4xx/5xx;
+      application errors are always carried as JSON-RPC error objects over HTTP 200.
