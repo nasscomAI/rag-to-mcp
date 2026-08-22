@@ -23,6 +23,9 @@ ALTERNATIVE — OpenAI:
 """
 
 import os
+from dotenv import load_dotenv
+
+load_dotenv()  # loads GEMINI_API_KEY from a gitignored .env file if present
 
 # ══════════════════════════════════════════════════════════════════════
 # GEMINI (DEFAULT)
@@ -42,7 +45,7 @@ def call_llm(prompt: str) -> str:
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
+        model = genai.GenerativeModel("gemini-2.5-flash")
         response = model.generate_content(prompt)
         return response.text
     except ImportError:
