@@ -44,13 +44,13 @@ from llm_adapter import call_llm
 TOOL_DEFINITION = {
     "name": "query_policy_documents",
     "description": (
-        # FILL IN: Describe exactly what this tool covers and what it does not.
-        # Bad:  "Answers questions about policies"
-        # Good: "Answers questions about CMC HR Leave Policy, IT Acceptable Use
-        #        Policy, and Finance Reimbursement Policy only. Returns cited
-        #        answers grounded in retrieved document chunks. Returns a refusal
-        #        for questions outside these three documents."
-        "[FILL IN: specific scope + what it refuses]"
+        "Answers employee policy questions grounded only in retrieved chunks from "
+        "THREE CMC documents — the HR Leave Policy, the IT Acceptable Use Policy, and "
+        "the Finance Reimbursement Policy. Returns cited answers with the source "
+        "document name and chunk index. Refuses (with isError=true) any question "
+        "outside these three documents — e.g. budget forecasts, general HR/IT/finance "
+        "topics not present in the provided texts — and never answers from outside "
+        "knowledge."
     ),
     "inputSchema": {
         "type": "object",
@@ -72,14 +72,46 @@ def query_policy_documents(question: str) -> dict:
     Return MCP content format: {"content": [...], "isError": bool}
 
     Error handling:
-    - If RAG refuses (no chunks above threshold) → isError: True
-    - If RAG raises exception → isError: True with error message
+    - If question is empty/whitespace -> isError: True
+    - If RAG refuses (no chunks above threshold) -> isError: True with refusal text
+    - If RAG raises exception -> isError: True with error message
+    - Never return an empty content array on failure.
     """
-    raise NotImplementedError(
-        "Implement query_policy_documents using your AI tool.\n"
-        "Hint: call rag_query(question, llm_call=call_llm), "
-        "check result['refused'], format as MCP content response."
-    )
+    if not question or not str(question).strip():
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": (
+                        "Refusal: 'question' must be a non-empty string within the scope "
+                        "of the CMC HR Leave, IT Acceptable Use, or Finance Reimbursement "
+                        "policies."
+                    ),
+                }
+            ],
+            "isError": True,
+        }
+
+    try:
+        result = rag_query(question, llm_call=call_llm)
+    except Exception as e:
+        return {
+            "content": [
+                {"type": "text", "text": f"Tool error: failed to query policy documents: {e}"}
+            ],
+            "isError": True,
+        }
+
+    if result.get("refused"):
+        return {
+            "content": [{"type": "text", "text": result.get("answer", "Refused.")}],
+            "isError": True,
+        }
+
+    return {
+        "content": [{"type": "text", "text": result.get("answer", "")}],
+        "isError": False,
+    }
 
 
 # ── SKILL: serve_mcp ─────────────────────────────────────────────────────────
@@ -94,13 +126,49 @@ class MCPHandler(BaseHTTPRequestHandler):
     - unknown methods → JSON-RPC error -32601
     """
 
+    def _send_jsonrpc(self, req_id, result=None, error=None, http_status=200):
+        """Write a JSON-RPC 2.0 response. All JSON-RPC responses use HTTP 200;
+        application errors are carried as JSON-RPC error objects, not 4xx/5xx."""
+        if error is not None:
+            payload = {"jsonrpc": "2.0", "id": req_id, "error": error}
+        else:
+            payload = {"jsonrpc": "2.0", "id": req_id, "result": result}
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        self.send_response(http_status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_POST(self):
-        raise NotImplementedError(
-            "Implement do_POST using your AI tool.\n"
-            "Hint: read Content-Length, parse JSON body, "
-            "dispatch on method, write JSON-RPC response.\n"
-            "Return HTTP 200 for all JSON-RPC responses including errors."
-        )
+        length = int(self.headers.get("Content-Length", 0))
+        raw = self.rfile.read(length) if length > 0 else b""
+
+        try:
+            request = json.loads(raw.decode("utf-8")) if raw else {}
+        except json.JSONDecodeError:
+            self._send_jsonrpc(None, error={"code": -32700, "message": "Parse error"})
+            return
+
+        method = request.get("method")
+        req_id = request.get("id")
+        params = request.get("params", {}) or {}
+
+        if method == "tools/list":
+            self._send_jsonrpc(req_id, result={"tools": [TOOL_DEFINITION]})
+            return
+
+        if method == "tools/call":
+            name = params.get("name")
+            if name != TOOL_DEFINITION["name"]:
+                self._send_jsonrpc(req_id, error={"code": -32602, "message": f"Unknown tool: {name}"})
+                return
+            arguments = params.get("arguments", {}) or {}
+            mcp_result = query_policy_documents(arguments.get("question", ""))
+            self._send_jsonrpc(req_id, result=mcp_result)
+            return
+
+        self._send_jsonrpc(req_id, error={"code": -32601, "message": f"Method not found: {method}"})
 
     def log_message(self, format, *args):
         # Suppress default HTTP logging — use print for clarity
@@ -115,7 +183,7 @@ def main():
     args = parser.parse_args()
 
     # Verify RAG index exists
-    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/stub_chroma_db")
+    db_path = os.path.join(os.path.dirname(__file__), "../uc-rag/chroma_db")
     if not os.path.exists(db_path):
         print("[mcp_server] WARNING: RAG index not found.")
         print("[mcp_server] Run first: python3 ../uc-rag/stub_rag.py --build-index")
