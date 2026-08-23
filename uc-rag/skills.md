@@ -1,25 +1,14 @@
 # skills.md — UC-RAG RAG Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-rag/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: chunk_documents and retrieve_and_answer. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure modes in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Verify error_handling addresses all three failure modes
 
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: "Loads all .txt policy documents from data/policy-documents/ and splits each into sentence-aware chunks of at most 400 tokens, so no clause is ever cut mid-sentence or split across a chunk boundary."
+    input: "docs_dir (str, path to data/policy-documents/), max_tokens (int, default 400)."
+    output: "list of dicts: {doc_name, chunk_index, text, id} — one entry per chunk, in document order."
+    error_handling: "if docs_dir is missing or contains no .txt files, raises a clear error naming the problem rather than silently returning an empty index; a single unreadable file is skipped with a printed warning so the rest of the corpus still indexes."
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: "Embeds the query, retrieves the top-k chunks from ChromaDB by similarity, filters out anything below the 0.6 threshold, and calls the LLM with only the passing chunks as context — grounding every answer in retrieved text instead of the model's general knowledge."
+    input: "query (str), collection (ChromaDB collection), embedder (SentenceTransformer), llm_call (callable), top_k (int, default 3), threshold (float, default 0.6)."
+    output: "dict {answer: str, cited_chunks: list of {doc_name, chunk_index, score}, refused: bool}."
+    error_handling: "if no chunk clears the similarity threshold, returns the exact refusal template from agents.md with refused=True and does not call the LLM at all — an ungrounded query never reaches generation."
