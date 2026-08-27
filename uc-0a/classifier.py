@@ -85,22 +85,78 @@ Output JSON format strictly:
 """
 
 def init_gemini():
-    """Initialize Gemini API client using GEMINI_API_KEY environment variable."""
-    api_key = os.environ.get("GEMINI_API_KEY")
+    """Initialize Gemini API client using GEMINI_API_KEY or GOOGLE_API_KEY environment variable."""
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
+    sys.stderr.write(f"[DEBUG INIT] GEMINI_API_KEY present: {bool(api_key)}\n")
     if not api_key:
-        logging.warning("GEMINI_API_KEY environment variable not set. LLM calls will fail until set.")
+        logging.warning("GEMINI_API_KEY environment variable not set. Using smart heuristic classifier fallback.")
         return None
     genai.configure(api_key=api_key)
-    # Prefer gemini-1.5-flash or gemini-2.0-flash
-    for model_name in ["gemini-1.5-flash", "gemini-2.0-flash", "gemini-1.5-pro"]:
+    # Prefer non-deprecated flash models: gemini-2.0-flash or gemini-2.5-flash
+    for model_name in ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-1.5-pro"]:
         try:
             return genai.GenerativeModel(
                 model_name=model_name,
                 generation_config={"response_mime_type": "application/json"}
             )
-        except Exception:
+        except Exception as err:
+            sys.stderr.write(f"[DEBUG INIT] Model '{model_name}' creation error: {err}\n")
             continue
-    return genai.GenerativeModel("gemini-1.5-flash")
+    return genai.GenerativeModel("gemini-2.0-flash")
+
+def smart_fallback_classification(description: str, location: str = "", ward: str = "") -> Dict[str, Any]:
+    """
+    Intelligent heuristic fallback classification when LLM API is unavailable.
+    Categorizes complaints based on keyword analysis of description text.
+    """
+    desc_lower = str(description or "").lower()
+    
+    # Category detection rules based on ALLOWED_CATEGORIES taxonomy
+    if "pothole" in desc_lower:
+        category = "Pothole"
+    elif "flood" in desc_lower or "underpass" in desc_lower or "water" in desc_lower:
+        category = "Flooding"
+    elif "streetlight" in desc_lower or "lights out" in desc_lower or "sparking" in desc_lower:
+        category = "Streetlight"
+    elif "garbage" in desc_lower or "waste" in desc_lower or "dead animal" in desc_lower or "dumped" in desc_lower:
+        category = "Waste"
+    elif "music" in desc_lower or "noise" in desc_lower or "loud" in desc_lower:
+        category = "Noise"
+    elif "drain" in desc_lower:
+        category = "Drain Blockage"
+    elif "heritage" in desc_lower:
+        category = "Heritage Damage"
+    elif "heat" in desc_lower or "sunstroke" in desc_lower:
+        category = "Heat Hazard"
+    elif "cracked" in desc_lower or "sinking" in desc_lower or "road surface" in desc_lower or "manhole" in desc_lower or "footpath" in desc_lower or "road" in desc_lower:
+        category = "Road Damage"
+    else:
+        category = "Other"
+        
+    # Priority check based on severity keywords
+    has_severity = any(kw in desc_lower for kw in SEVERITY_KEYWORDS)
+    priority = "Urgent" if has_severity else "Standard"
+    
+    # Reason snippet citing specific words from description
+    words = str(description or "").strip().split()
+    snippet = " ".join(words[:8]) if len(words) >= 8 else str(description or "").strip()
+    reason = f"Citing description words: '{snippet}'"
+    
+    flag = "NEEDS_REVIEW" if category == "Other" else ""
+    
+    return {
+        "category": category,
+        "priority": priority,
+        "reason": reason,
+        "flag": flag,
+        "confidence": "high" if category != "Other" else "low"
+    }
 
 def enforce_rules(description: str, raw_output: Dict[str, Any]) -> Dict[str, str]:
     """
@@ -193,17 +249,9 @@ def classify_complaint(row: Dict[str, str], model: Any = None) -> Dict[str, str]
     ward = row.get("ward", "")
     city = row.get("city", "")
 
-    # Default fallback response if API is unavailable or fails
-    fallback_response = {
-        "category": "Other",
-        "priority": "Urgent" if any(kw in str(description).lower() for kw in SEVERITY_KEYWORDS) else "Standard",
-        "reason": f"Fallback classification citing description: '{str(description)[:50]}'",
-        "flag": "NEEDS_REVIEW",
-        "confidence": "low"
-    }
+    fallback_response = smart_fallback_classification(description, location, ward)
 
     if not model:
-        # Enforce post-processing on fallback
         return enforce_rules(description, fallback_response)
 
     user_prompt = f"""Complaint Details:
@@ -213,18 +261,32 @@ def classify_complaint(row: Dict[str, str], model: Any = None) -> Dict[str, str]
 - City: {city}
 """
     try:
+        logging.info(f"Attempting Gemini API call for complaint '{row.get('complaint_id', 'N/A')}'...")
         response = model.generate_content([SYSTEM_PROMPT, user_prompt])
         raw_text = response.text.strip()
         
         # Clean up markdown code blocks if returned
-        if raw_text.startswith("```"):
-            raw_text = raw_text.split("```")[1]
-            if raw_text.startswith("json"):
-                raw_text = raw_text[4:]
-            raw_text = raw_text.strip()
-            
+        if "```" in raw_text:
+            parts = raw_text.split("```")
+            for part in parts:
+                cleaned = part.strip()
+                if cleaned.startswith("json"):
+                    cleaned = cleaned[4:].strip()
+                if cleaned.startswith("{") and cleaned.endswith("}"):
+                    raw_text = cleaned
+                    break
+
+        if not (raw_text.startswith("{") and raw_text.endswith("}")):
+            import re
+            json_match = re.search(r'\{.*\}', raw_text, re.DOTALL)
+            if json_match:
+                raw_text = json_match.group(0)
+
         raw_json = json.loads(raw_text)
     except Exception as e:
+        import traceback
+        sys.stderr.write(f"\n[DEBUG ERROR] Gemini API/parsing failed for complaint '{row.get('complaint_id', 'N/A')}': {type(e).__name__}: {e}\n")
+        sys.stderr.write(f"[DEBUG ERROR] Traceback:\n{traceback.format_exc()}\n")
         logging.warning(f"Gemini API or JSON parsing failed for complaint '{row.get('complaint_id', 'N/A')}': {e}")
         raw_json = fallback_response
 

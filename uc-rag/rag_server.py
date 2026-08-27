@@ -1,111 +1,350 @@
 """
 UC-RAG — RAG Server
-rag_server.py — Starter file
-
-Build this using your AI coding tool:
-1. Share the contents of agents.md, skills.md, and uc-rag/README.md
-2. Ask the AI to implement this file following the enforcement rules
-   in agents.md and the skill definitions in skills.md
-3. Run with: python3 rag_server.py --build-index
-4. Then:      python3 rag_server.py --query "your question here"
-
-Stack:
-  pip3 install sentence-transformers chromadb
-  LLM: set your API key in llm_adapter.py (../uc-mcp/llm_adapter.py)
-       or set environment variable GEMINI_API_KEY
+rag_server.py — Policy Document RAG Server with ChromaDB and Gemini
 """
 
-import argparse
 import os
+import re
 import sys
+import json
+import logging
+import argparse
+from typing import List, Dict, Any, Optional
+
+import chromadb
+from sentence_transformers import SentenceTransformer
+import google.generativeai as genai
+
+# Setup logging
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(message)s")
+
+# Defaults & Configurations
+DEFAULT_DOCS_DIR = os.path.join(os.path.dirname(__file__), "../data/policy-documents")
+DEFAULT_DB_PATH = os.path.join(os.path.dirname(__file__), "./chroma_db")
+COLLECTION_NAME = "policy_docs"
+MODEL_NAME = "all-MiniLM-L6-v2"
+MAX_TOKENS = 400
+TOP_K = 3
+SIMILARITY_THRESHOLD = 0.35  # Calibrated for all-MiniLM-L6-v2 embeddings (corresponds to distance <= 1.30)
+
+REFUSAL_TEMPLATE = (
+    "This question is not covered in the retrieved policy documents. "
+    "Retrieved chunks: {sources}. "
+    "Please contact the relevant department for guidance."
+)
+
+# Global cached instances
+_embedder: Optional[SentenceTransformer] = None
+_client: Optional[chromadb.PersistentClient] = None
+_collection = None
+
+def get_embedder() -> SentenceTransformer:
+    """Lazy load sentence-transformer embedder."""
+    global _embedder
+    if _embedder is None:
+        logging.info(f"Loading SentenceTransformer model '{MODEL_NAME}'...")
+        _embedder = SentenceTransformer(MODEL_NAME)
+    return _embedder
+
+def get_collection(db_path: str = DEFAULT_DB_PATH):
+    """Retrieve ChromaDB collection, returning None if not yet created."""
+    global _client, _collection
+    if _collection is None:
+        if not os.path.exists(db_path):
+            return None
+        try:
+            _client = chromadb.PersistentClient(path=db_path)
+            _collection = _client.get_collection(COLLECTION_NAME)
+        except Exception as e:
+            logging.debug(f"Chroma collection load error: {e}")
+            _collection = None
+    return _collection
+
+def call_llm(prompt: str) -> str:
+    """Call Gemini Flash API with the prompt string."""
+    api_key = os.environ.get("GEMINI_API_KEY")
+    if not api_key:
+        return (
+            "[GEMINI_API_KEY NOT SET] Set GEMINI_API_KEY environment variable to get LLM response.\n"
+            "Retrieved context provided:\n" + prompt
+        )
+    try:
+        genai.configure(api_key=api_key)
+        model = genai.GenerativeModel("gemini-2.0-flash")
+        response = model.generate_content(prompt)
+        return response.text.strip()
+    except Exception as e:
+        return f"[LLM ERROR] Failed to generate response from Gemini: {e}"
+
+def _split_sentences(text: str) -> List[str]:
+    """Split text strictly on sentence boundaries."""
+    sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+    return [s.strip() for s in sentences if s.strip()]
+
+def _chunk_text(text: str, max_tokens: int = MAX_TOKENS) -> List[str]:
+    """
+    Splits document text into logical topic/section chunks up to max_tokens.
+    Respects sentence boundaries strictly — never splits mid-sentence.
+    """
+    raw_blocks = re.split(r'\n{2,}|\n+(?=═{5,}|\d+\.\s+[A-Z\s]{2,})', text.strip())
+    blocks = [b.strip() for b in raw_blocks if b.strip() and not set(b.strip()).issubset({'═', '='})]
+
+    chunks = []
+    current_sentences = []
+    current_token_count = 0
+    target_size = min(200, max_tokens)
+
+    for block in blocks:
+        sentences = _split_sentences(block)
+        block_tokens = sum(len(s.split()) for s in sentences)
+
+        if current_token_count + block_tokens <= target_size:
+            current_sentences.extend(sentences)
+            current_token_count += block_tokens
+        else:
+            if current_sentences:
+                chunks.append(" ".join(current_sentences))
+                current_sentences = []
+                current_token_count = 0
+
+            for sentence in sentences:
+                word_count = len(sentence.split())
+                if current_token_count + word_count > max_tokens and current_sentences:
+                    chunks.append(" ".join(current_sentences))
+                    current_sentences = [sentence]
+                    current_token_count = word_count
+                else:
+                    current_sentences.append(sentence)
+                    current_token_count += word_count
+
+    if current_sentences:
+        chunks.append(" ".join(current_sentences))
+
+    return chunks
 
 # --- SKILL: chunk_documents ---
-def chunk_documents(docs_dir: str, max_tokens: int = 400) -> list[dict]:
+def chunk_documents(docs_dir: str = DEFAULT_DOCS_DIR, max_tokens: int = MAX_TOKENS) -> List[Dict[str, Any]]:
     """
-    Load all .txt files from docs_dir.
-    Split each into chunks of max_tokens, respecting sentence boundaries.
-    Return list of: {doc_name, chunk_index, text}
-
-    Failure mode to prevent:
-    - Never split mid-sentence (chunk boundary failure)
-    - Never exceed max_tokens per chunk
+    Load all .txt policy files from docs_dir.
+    Split each into chunks of max_tokens on sentence boundaries only.
+    Return list of: {doc_name, chunk_index, text, id}
     """
-    raise NotImplementedError(
-        "Implement chunk_documents using your AI tool.\n"
-        "Hint: use nltk.sent_tokenize or split on '. ' and accumulate "
-        "sentences until token limit is reached."
-    )
+    if not os.path.exists(docs_dir):
+        logging.error(f"Policy documents directory not found at: {docs_dir}")
+        return []
 
+    results = []
+    filenames = sorted(os.listdir(docs_dir))
+
+    for fname in filenames:
+        if not fname.endswith(".txt"):
+            continue
+        path = os.path.join(docs_dir, fname)
+        try:
+            with open(path, mode="r", encoding="utf-8") as f:
+                text = f.read()
+            chunks = _chunk_text(text, max_tokens=max_tokens)
+            for idx, chunk_str in enumerate(chunks):
+                results.append({
+                    "doc_name": fname,
+                    "chunk_index": idx,
+                    "text": chunk_str,
+                    "id": f"{fname}::chunk_{idx}"
+                })
+        except Exception as err:
+            logging.warning(f"Skipping unreadable document file '{fname}': {err}")
+
+    return results
+
+# --- INDEX BUILDER ---
+def build_index(docs_dir: str = DEFAULT_DOCS_DIR, db_path: str = DEFAULT_DB_PATH):
+    """
+    Chunk all policy documents and store embeddings in ChromaDB.
+    Persisted locally at db_path.
+    """
+    global _client, _collection
+    embedder = get_embedder()
+    chunks = chunk_documents(docs_dir=docs_dir, max_tokens=MAX_TOKENS)
+
+    if not chunks:
+        logging.error("No valid chunks found to build index.")
+        return
+
+    _client = chromadb.PersistentClient(path=db_path)
+    try:
+        _client.delete_collection(COLLECTION_NAME)
+    except Exception:
+        pass
+
+    _collection = _client.create_collection(COLLECTION_NAME)
+
+    ids = [c["id"] for c in chunks]
+    texts = [c["text"] for c in chunks]
+    metadatas = [{"doc_name": c["doc_name"], "chunk_index": c["chunk_index"]} for c in chunks]
+
+    logging.info(f"Encoding {len(chunks)} chunks using {MODEL_NAME}...")
+    embeddings = embedder.encode(texts, show_progress_bar=False).tolist()
+
+    _collection.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
+    logging.info(f"Index successfully built and persisted at '{db_path}' ({len(chunks)} chunks indexed).")
 
 # --- SKILL: retrieve_and_answer ---
 def retrieve_and_answer(
     query: str,
-    collection,          # ChromaDB collection
-    embedder,            # SentenceTransformer model
-    llm_call,            # callable: (prompt: str) -> str
-    top_k: int = 3,
-    threshold: float = 0.6,
-) -> dict:
+    db_path: str = DEFAULT_DB_PATH,
+    top_k: int = TOP_K,
+    threshold: float = SIMILARITY_THRESHOLD,
+    llm_func = call_llm
+) -> Dict[str, Any]:
     """
     Embed query, retrieve top_k chunks from ChromaDB.
-    Filter chunks below threshold.
-    If no chunks pass threshold, return refusal template.
-    Otherwise call llm with retrieved chunks as context only.
-    Return: {answer, cited_chunks: [{doc_name, chunk_index, score}]}
-
-    Failure modes to prevent:
-    - Answer outside retrieved context
-    - Cross-document blending
-    - No citation
+    Filter out chunks below similarity score threshold.
+    If 0 chunks pass threshold, return exact refusal template.
+    Otherwise call LLM with retrieved context ONLY and return answer + cited chunks.
     """
-    raise NotImplementedError(
-        "Implement retrieve_and_answer using your AI tool.\n"
-        "Hint: embed query, query ChromaDB collection, check distances, "
-        "build prompt with retrieved chunks only, call llm_call(prompt)."
+    collection = get_collection(db_path=db_path)
+    if collection is None:
+        print("Error: Index has not been built yet. Please run `python rag_server.py --build-index` first.")
+        sys.exit(1)
+
+    embedder = get_embedder()
+    query_vector = embedder.encode([query]).tolist()
+
+    raw_results = collection.query(
+        query_embeddings=query_vector,
+        n_results=top_k,
+        include=["documents", "metadatas", "distances"]
     )
 
+    docs = raw_results["documents"][0] if raw_results["documents"] else []
+    metadatas = raw_results["metadatas"][0] if raw_results["metadatas"] else []
+    distances = raw_results["distances"][0] if raw_results["distances"] else []
 
-# --- INDEX BUILDER ---
-def build_index(docs_dir: str, db_path: str = "./chroma_db"):
+    passing_chunks = []
+    candidate_sources = []
+
+    for doc, meta, dist in zip(docs, metadatas, distances):
+        source_id = f"{meta['doc_name']}::chunk_{meta['chunk_index']}"
+        candidate_sources.append(source_id)
+
+        # Calculate normalized similarity score from distance
+        score = round(1.0 - (dist / 2.0), 3)
+
+        if score >= threshold:
+            passing_chunks.append({
+                "doc_name": meta["doc_name"],
+                "chunk_index": meta["chunk_index"],
+                "score": score,
+                "text": doc,
+                "source_id": source_id
+            })
+
+    # If zero chunks pass similarity threshold -> Output Refusal Template
+    if not passing_chunks:
+        sources_str = ", ".join(candidate_sources) if candidate_sources else "none"
+        refusal_msg = REFUSAL_TEMPLATE.format(sources=sources_str)
+        return {
+            "answer": refusal_msg,
+            "cited_chunks": [],
+            "refused": True
+        }
+
+    # Group passing chunks by document to prevent cross-document blending
+    docs_map: Dict[str, List[Dict[str, Any]]] = {}
+    for chunk in passing_chunks:
+        doc_name = chunk["doc_name"]
+        if doc_name not in docs_map:
+            docs_map[doc_name] = []
+        docs_map[doc_name].append(chunk)
+
+    formatted_context_blocks = []
+    for doc_name, doc_chunks in docs_map.items():
+        block_text = f"=== DOCUMENT: {doc_name} ===\n"
+        for c in doc_chunks:
+            block_text += f"[Source: {c['doc_name']}, Chunk: {c['chunk_index']}]\n{c['text']}\n"
+        formatted_context_blocks.append(block_text)
+
+    context_str = "\n\n".join(formatted_context_blocks)
+
+    grounded_prompt = f"""You are a strict, grounded Policy Assistant for City Operations.
+Answer the user's question using ONLY the provided retrieved context below.
+
+STRICT RULES:
+1. Use ONLY facts explicitly mentioned in the context. Do NOT use outside knowledge, general assumptions, or ungrounded assertions.
+2. For EVERY claim made in your answer, you MUST explicitly cite the source document name and chunk index (e.g., [policy_hr_leave.txt, chunk 0]).
+3. If context contains chunks from different documents, present the facts for EACH document separately. NEVER merge or blend content from different policy documents into one single claim.
+4. If the provided context does NOT contain enough information to answer the question, state explicitly: "This question is not covered in the retrieved policy documents."
+
+Retrieved Context:
+{context_str}
+
+User Question: {query}
+
+Grounded Answer:"""
+
+    answer_text = llm_func(grounded_prompt)
+
+    cited_chunks = [
+        {
+            "doc_name": c["doc_name"],
+            "chunk_index": c["chunk_index"],
+            "score": c["score"]
+        }
+        for c in passing_chunks
+    ]
+
+    return {
+        "answer": answer_text,
+        "cited_chunks": cited_chunks,
+        "refused": False
+    }
+
+# --- NAIVE MODE (demonstrates failure modes) ---
+def naive_query(query: str, docs_dir: str = DEFAULT_DOCS_DIR, llm_func = call_llm) -> str:
     """
-    Chunk all documents and store embeddings in ChromaDB.
-    Called once before querying.
+    Loads all policy documents into context without retrieval or chunking.
+    Demonstrates naive prompt failure modes (blending policies, hallucination, no thresholding).
     """
-    raise NotImplementedError(
-        "Implement build_index using your AI tool.\n"
-        "Hint: call chunk_documents(), embed each chunk with "
-        "SentenceTransformer, upsert into ChromaDB collection."
-    )
+    if not os.path.exists(docs_dir):
+        return "Error: Policy documents directory not found."
 
+    all_docs = []
+    for fname in sorted(os.listdir(docs_dir)):
+        if fname.endswith(".txt"):
+            path = os.path.join(docs_dir, fname)
+            with open(path, mode="r", encoding="utf-8") as f:
+                all_docs.append(f"--- Document: {fname} ---\n{f.read()}")
 
-# --- NAIVE MODE (run this first to see failure modes) ---
-def naive_query(query: str, docs_dir: str, llm_call):
-    """
-    Load all documents into context without retrieval.
-    Run this BEFORE building your RAG pipeline to observe the failure modes.
-    """
-    raise NotImplementedError(
-        "Implement naive_query using your AI tool.\n"
-        "Hint: load all .txt files, concatenate, pass to LLM with query. "
-        "No chunking, no retrieval, no enforcement."
-    )
+    full_context = "\n\n".join(all_docs)
 
+    naive_prompt = f"""Answer the user question based on these policy documents:
 
-# --- MAIN ---
+{full_context}
+
+Question: {query}
+Answer:"""
+
+    return llm_func(naive_prompt)
+
+def query_public(question: str, llm_call=None) -> Dict[str, Any]:
+    """Public function interface for UC-MCP module integration."""
+    return retrieve_and_answer(question, llm_func=llm_call or call_llm)
+
 def main():
+    if sys.platform == "win32":
+        try:
+            sys.stdout.reconfigure(encoding='utf-8', errors='replace')
+        except Exception:
+            pass
+
     parser = argparse.ArgumentParser(description="UC-RAG RAG Server")
-    parser.add_argument("--build-index", action="store_true",
-                        help="Build ChromaDB index from policy documents")
-    parser.add_argument("--query", type=str,
-                        help="Query the RAG server")
-    parser.add_argument("--naive", action="store_true",
-                        help="Run naive (no retrieval) mode to see failures")
-    parser.add_argument("--docs-dir", type=str,
-                        default="../data/policy-documents",
-                        help="Path to policy documents directory")
-    parser.add_argument("--db-path", type=str,
-                        default="./chroma_db",
-                        help="Path to ChromaDB storage directory")
+    parser.add_argument("--build-index", action="store_true", help="Build ChromaDB index from policy documents")
+    parser.add_argument("--query", type=str, help="Query the RAG server")
+    parser.add_argument("--naive", action="store_true", help="Run naive (no retrieval) mode to observe failure modes")
+    parser.add_argument("--docs-dir", type=str, default=DEFAULT_DOCS_DIR, help="Path to policy documents directory")
+    parser.add_argument("--db-path", type=str, default=DEFAULT_DB_PATH, help="Path to ChromaDB storage directory")
+    parser.add_argument("--threshold", type=float, default=SIMILARITY_THRESHOLD, help="Similarity threshold")
+
     args = parser.parse_args()
 
     if not args.build_index and not args.query:
@@ -113,23 +352,24 @@ def main():
         sys.exit(1)
 
     if args.build_index:
-        print("Building index...")
-        build_index(args.docs_dir, args.db_path)
-        print("Index built. Run with --query to test.")
+        print("Building ChromaDB index...")
+        build_index(docs_dir=args.docs_dir, db_path=args.db_path)
+        print("Index build complete.")
 
     if args.query:
         if args.naive:
-            # Import LLM adapter from uc-mcp
-            sys.path.insert(0, "../uc-mcp")
-            from llm_adapter import call_llm
-            result = naive_query(args.query, args.docs_dir, call_llm)
-            print(f"\nNaive answer:\n{result}")
+            print("\n--- NAIVE QUERY MODE (UNGROUNDED) ---")
+            ans = naive_query(args.query, docs_dir=args.docs_dir, llm_func=call_llm)
+            print(f"\nNaive Answer:\n{ans}")
         else:
-            # Full RAG query
-            raise NotImplementedError(
-                "Wire up retrieve_and_answer with ChromaDB and embedder here."
-            )
-
+            result = retrieve_and_answer(args.query, db_path=args.db_path, threshold=args.threshold, llm_func=call_llm)
+            print(f"\nAnswer:\n{result['answer']}")
+            if result.get("cited_chunks"):
+                print("\nCited Chunks:")
+                for c in result["cited_chunks"]:
+                    print(f"  - [{c['doc_name']}, chunk {c['chunk_index']}] (score: {c['score']})")
+            if result.get("refused"):
+                print("\n[REFUSED — No chunks passed similarity threshold]")
 
 if __name__ == "__main__":
     main()
