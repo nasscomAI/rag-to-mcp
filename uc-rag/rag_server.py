@@ -1,40 +1,63 @@
 """
 UC-RAG — RAG Server
-rag_server.py — Starter file
+rag_server.py
 
-Build this using your AI coding tool:
-1. Share the contents of agents.md, skills.md, and uc-rag/README.md
-2. Ask the AI to implement this file following the enforcement rules
-   in agents.md and the skill definitions in skills.md
-3. Run with: python3 rag_server.py --build-index
-4. Then:      python3 rag_server.py --query "your question here"
-
-Stack:
-  pip3 install sentence-transformers chromadb
-  LLM: set your API key in llm_adapter.py (../uc-mcp/llm_adapter.py)
-       or set environment variable GEMINI_API_KEY
+RAG implementation with sentence-aware chunking, cosine distance metric in ChromaDB,
+and context-grounded response generation.
 """
 
 import argparse
 import os
+import re
 import sys
+import time
 
 # --- SKILL: chunk_documents ---
-def chunk_documents(docs_dir: str, max_tokens: int = 400) -> list[dict]:
+def chunk_documents(docs_dir: str, max_tokens: int = 180) -> list[dict]:
     """
     Load all .txt files from docs_dir.
     Split each into chunks of max_tokens, respecting sentence boundaries.
     Return list of: {doc_name, chunk_index, text}
-
-    Failure mode to prevent:
-    - Never split mid-sentence (chunk boundary failure)
-    - Never exceed max_tokens per chunk
     """
-    raise NotImplementedError(
-        "Implement chunk_documents using your AI tool.\n"
-        "Hint: use nltk.sent_tokenize or split on '. ' and accumulate "
-        "sentences until token limit is reached."
-    )
+    results = []
+    if not os.path.exists(docs_dir):
+        raise FileNotFoundError(f"Documents directory not found: {docs_dir}")
+        
+    for fname in sorted(os.listdir(docs_dir)):
+        if not fname.endswith(".txt"):
+            continue
+        path = os.path.join(docs_dir, fname)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+            
+        # Split on sentence boundaries
+        sentences = re.split(r'(?<=[.!?])\s+', text.strip())
+        sentences = [s.strip() for s in sentences if s.strip()]
+        
+        chunks = []
+        current_chunk = []
+        current_word_count = 0
+        
+        for sentence in sentences:
+            sentence_words = len(sentence.split())
+            if current_word_count + sentence_words > max_tokens and current_chunk:
+                chunks.append(" ".join(current_chunk))
+                current_chunk = [sentence]
+                current_word_count = sentence_words
+            else:
+                current_chunk.append(sentence)
+                current_word_count += sentence_words
+        if current_chunk:
+            chunks.append(" ".join(current_chunk))
+            
+        for i, chunk_text in enumerate(chunks):
+            results.append({
+                "doc_name": fname,
+                "chunk_index": i,
+                "text": chunk_text,
+                "id": f"{fname}::chunk_{i}"
+            })
+    return results
 
 
 # --- SKILL: retrieve_and_answer ---
@@ -52,43 +75,153 @@ def retrieve_and_answer(
     If no chunks pass threshold, return refusal template.
     Otherwise call llm with retrieved chunks as context only.
     Return: {answer, cited_chunks: [{doc_name, chunk_index, score}]}
-
-    Failure modes to prevent:
-    - Answer outside retrieved context
-    - Cross-document blending
-    - No citation
     """
-    raise NotImplementedError(
-        "Implement retrieve_and_answer using your AI tool.\n"
-        "Hint: embed query, query ChromaDB collection, check distances, "
-        "build prompt with retrieved chunks only, call llm_call(prompt)."
+    query_embedding = embedder.encode([query]).tolist()
+    
+    results = collection.query(
+        query_embeddings=query_embedding,
+        n_results=top_k,
+        include=["documents", "metadatas", "distances"]
     )
+    
+    docs = results["documents"][0]
+    metadatas = results["metadatas"][0]
+    distances = results["distances"][0]
+    
+    # Cosine distance space: similarity = 1.0 - distance
+    passing = []
+    for doc, meta, dist in zip(docs, metadatas, distances):
+        sim = 1.0 - dist
+        if sim >= threshold:
+            passing.append((doc, meta, sim))
+            
+    cited_chunks = [
+        {
+            "doc_name": meta["doc_name"],
+            "chunk_index": meta["chunk_index"],
+            "score": round(sim, 3),
+            "text": doc[:200] + "..." if len(doc) > 200 else doc
+        }
+        for doc, meta, sim in passing
+    ]
+    
+    if not passing:
+        sources = ", ".join(
+            f"{m['doc_name']}::chunk_{m['chunk_index']}"
+            for m in metadatas
+        ) or "none"
+        refusal_msg = (
+            f"This question is not covered in the retrieved policy documents. "
+            f"Retrieved chunks: {sources}. "
+            f"Please contact the relevant department for guidance."
+        )
+        return {
+            "answer": refusal_msg,
+            "cited_chunks": [],
+            "refused": True
+        }
+        
+    # Ground the response strictly within the retrieved context
+    context_blocks = "\n\n".join(
+        f"[Source: {meta['doc_name']}, chunk {meta['chunk_index']}]\n{doc}"
+        for doc, meta, sim in passing
+    )
+    
+    prompt = (
+        f"Answer the following question using ONLY the provided context. "
+        f"Do not use any information outside the context. "
+        f"If the answer is not in the context, say so explicitly.\n\n"
+        f"Context:\n{context_blocks}\n\n"
+        f"Question: {query}\n\n"
+        f"Answer (cite source document and chunk for each claim):"
+    )
+    
+    if llm_call is None:
+        answer = "Retrieved context (no LLM configured):\n\n" + "\n\n---\n\n".join(
+            f"[{meta['doc_name']}, chunk {meta['chunk_index']}]:\n{doc}"
+            for doc, meta, _ in passing
+        )
+    else:
+        answer = llm_call(prompt)
+        
+    return {
+        "answer": answer,
+        "cited_chunks": cited_chunks,
+        "refused": False
+    }
 
 
 # --- INDEX BUILDER ---
 def build_index(docs_dir: str, db_path: str = "./chroma_db"):
     """
-    Chunk all documents and store embeddings in ChromaDB.
-    Called once before querying.
+    Chunk all documents and store embeddings in ChromaDB with cosine distance metric.
     """
-    raise NotImplementedError(
-        "Implement build_index using your AI tool.\n"
-        "Hint: call chunk_documents(), embed each chunk with "
-        "SentenceTransformer, upsert into ChromaDB collection."
+    import chromadb
+    from sentence_transformers import SentenceTransformer
+    
+    embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    chunks = chunk_documents(docs_dir, max_tokens=180)
+    
+    client = chromadb.PersistentClient(path=db_path)
+    try:
+        client.delete_collection("policy_docs")
+    except Exception:
+        pass
+        
+    collection = client.create_collection(
+        name="policy_docs",
+        metadata={"hnsw:space": "cosine"}
     )
+    
+    print(f"Indexing {len(chunks)} chunks into ChromaDB...")
+    ids = [c["id"] for c in chunks]
+    texts = [c["text"] for c in chunks]
+    metadatas = [{"doc_name": c["doc_name"], "chunk_index": c["chunk_index"]} for c in chunks]
+    embeddings = embedder.encode(texts, show_progress_bar=True).tolist()
+    
+    collection.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
+    print(f"Index built successfully at {db_path}.")
 
 
-# --- NAIVE MODE (run this first to see failure modes) ---
+# --- NAIVE MODE ---
 def naive_query(query: str, docs_dir: str, llm_call):
     """
     Load all documents into context without retrieval.
-    Run this BEFORE building your RAG pipeline to observe the failure modes.
     """
-    raise NotImplementedError(
-        "Implement naive_query using your AI tool.\n"
-        "Hint: load all .txt files, concatenate, pass to LLM with query. "
-        "No chunking, no retrieval, no enforcement."
+    full_text = []
+    for fname in sorted(os.listdir(docs_dir)):
+        if not fname.endswith(".txt"):
+            continue
+        path = os.path.join(docs_dir, fname)
+        with open(path, encoding="utf-8") as f:
+            text = f.read()
+        full_text.append(f"=== Document: {fname} ===\n{text}")
+        
+    context = "\n\n".join(full_text)
+    prompt = (
+        f"Answer the query based on the following documents:\n\n"
+        f"Context:\n{context}\n\n"
+        f"Question: {query}\n\n"
+        f"Answer:"
     )
+    return llm_call(prompt)
+
+
+# --- PUBLIC QUERY INTERFACE (called by UC-MCP) ---
+def query(question: str, llm_call=None) -> dict:
+    """
+    Public interface for UC-MCP to call.
+    Returns {answer, cited_chunks, refused}
+    """
+    import chromadb
+    from sentence_transformers import SentenceTransformer
+    
+    db_path = os.path.join(os.path.dirname(__file__), "./chroma_db")
+    client = chromadb.PersistentClient(path=db_path)
+    collection = client.get_collection("policy_docs")
+    embedder = SentenceTransformer("all-MiniLM-L6-v2")
+    
+    return retrieve_and_answer(question, collection, embedder, llm_call)
 
 
 # --- MAIN ---
@@ -119,16 +252,33 @@ def main():
 
     if args.query:
         if args.naive:
-            # Import LLM adapter from uc-mcp
             sys.path.insert(0, "../uc-mcp")
             from llm_adapter import call_llm
             result = naive_query(args.query, args.docs_dir, call_llm)
             print(f"\nNaive answer:\n{result}")
         else:
-            # Full RAG query
-            raise NotImplementedError(
-                "Wire up retrieve_and_answer with ChromaDB and embedder here."
-            )
+            import chromadb
+            from sentence_transformers import SentenceTransformer
+            sys.path.insert(0, os.path.join(os.path.dirname(__file__), "../uc-mcp"))
+            from llm_adapter import call_llm
+            
+            client = chromadb.PersistentClient(path=args.db_path)
+            try:
+                collection = client.get_collection("policy_docs")
+            except Exception:
+                print("Error: Index not built. Run with --build-index first.")
+                sys.exit(1)
+                
+            embedder = SentenceTransformer("all-MiniLM-L6-v2")
+            result = retrieve_and_answer(args.query, collection, embedder, call_llm)
+            
+            print(f"\nAnswer:\n{result['answer']}")
+            if result.get("cited_chunks"):
+                print("\nSources:")
+                for c in result["cited_chunks"]:
+                    print(f"  [{c['doc_name']}, chunk {c['chunk_index']}] score={c['score']}")
+            if result.get("refused"):
+                print("\n[REFUSED — no chunks above threshold]")
 
 
 if __name__ == "__main__":
