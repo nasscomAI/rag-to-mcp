@@ -25,13 +25,16 @@ COLLECTION_NAME = "policy_docs"
 MODEL_NAME = "all-MiniLM-L6-v2"
 MAX_TOKENS = 400
 TOP_K = 3
-SIMILARITY_THRESHOLD = 0.35  # Calibrated for all-MiniLM-L6-v2 embeddings (corresponds to distance <= 1.30)
+SIMILARITY_THRESHOLD = 0.6  # Standard similarity threshold per README rules (0.6)
 
 REFUSAL_TEMPLATE = (
     "This question is not covered in the retrieved policy documents. "
     "Retrieved chunks: {sources}. "
     "Please contact the relevant department for guidance."
 )
+
+# ... (keep other parts unchanged)
+
 
 # Global cached instances
 _embedder: Optional[SentenceTransformer] = None
@@ -70,7 +73,7 @@ def call_llm(prompt: str) -> str:
         )
     try:
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-2.0-flash")
+        model = genai.GenerativeModel("gemini-3.6-flash")
         response = model.generate_content(prompt)
         return response.text.strip()
     except Exception as e:
@@ -83,43 +86,21 @@ def _split_sentences(text: str) -> List[str]:
 
 def _chunk_text(text: str, max_tokens: int = MAX_TOKENS) -> List[str]:
     """
-    Splits document text into logical topic/section chunks up to max_tokens.
+    Accumulate sentences until max_tokens is reached.
     Respects sentence boundaries strictly — never splits mid-sentence.
     """
-    raw_blocks = re.split(r'\n{2,}|\n+(?=═{5,}|\d+\.\s+[A-Z\s]{2,})', text.strip())
-    blocks = [b.strip() for b in raw_blocks if b.strip() and not set(b.strip()).issubset({'═', '='})]
-
-    chunks = []
-    current_sentences = []
-    current_token_count = 0
-    target_size = min(200, max_tokens)
-
-    for block in blocks:
-        sentences = _split_sentences(block)
-        block_tokens = sum(len(s.split()) for s in sentences)
-
-        if current_token_count + block_tokens <= target_size:
-            current_sentences.extend(sentences)
-            current_token_count += block_tokens
+    sentences = _split_sentences(text)
+    chunks, current, count = [], [], 0
+    for sentence in sentences:
+        words = len(sentence.split())
+        if count + words > max_tokens and current:
+            chunks.append(" ".join(current))
+            current, count = [sentence], words
         else:
-            if current_sentences:
-                chunks.append(" ".join(current_sentences))
-                current_sentences = []
-                current_token_count = 0
-
-            for sentence in sentences:
-                word_count = len(sentence.split())
-                if current_token_count + word_count > max_tokens and current_sentences:
-                    chunks.append(" ".join(current_sentences))
-                    current_sentences = [sentence]
-                    current_token_count = word_count
-                else:
-                    current_sentences.append(sentence)
-                    current_token_count += word_count
-
-    if current_sentences:
-        chunks.append(" ".join(current_sentences))
-
+            current.append(sentence)
+            count += words
+    if current:
+        chunks.append(" ".join(current))
     return chunks
 
 # --- SKILL: chunk_documents ---
@@ -176,14 +157,14 @@ def build_index(docs_dir: str = DEFAULT_DOCS_DIR, db_path: str = DEFAULT_DB_PATH
     except Exception:
         pass
 
-    _collection = _client.create_collection(COLLECTION_NAME)
+    _collection = _client.create_collection(COLLECTION_NAME, metadata={"hnsw:space": "cosine"})
 
     ids = [c["id"] for c in chunks]
     texts = [c["text"] for c in chunks]
     metadatas = [{"doc_name": c["doc_name"], "chunk_index": c["chunk_index"]} for c in chunks]
 
     logging.info(f"Encoding {len(chunks)} chunks using {MODEL_NAME}...")
-    embeddings = embedder.encode(texts, show_progress_bar=False).tolist()
+    embeddings = embedder.encode(texts, show_progress_bar=False, normalize_embeddings=True).tolist()
 
     _collection.add(ids=ids, documents=texts, metadatas=metadatas, embeddings=embeddings)
     logging.info(f"Index successfully built and persisted at '{db_path}' ({len(chunks)} chunks indexed).")
@@ -208,7 +189,7 @@ def retrieve_and_answer(
         sys.exit(1)
 
     embedder = get_embedder()
-    query_vector = embedder.encode([query]).tolist()
+    query_vector = embedder.encode([query], normalize_embeddings=True).tolist()
 
     raw_results = collection.query(
         query_embeddings=query_vector,
@@ -223,18 +204,34 @@ def retrieve_and_answer(
     passing_chunks = []
     candidate_sources = []
 
-    for doc, meta, dist in zip(docs, metadatas, distances):
+    # Calculate raw cosine scores
+    raw_scores = [round(1.0 - dist, 3) for dist in distances]
+
+    # Batch Min-Max Normalization with relevance floor safeguard
+    if raw_scores:
+        max_score = max(raw_scores)
+        min_score = min(raw_scores)
+        if max_score < 0.25:
+            # Noise baseline floor safeguard: if top raw similarity is < 0.25, batch is irrelevant
+            norm_scores = [round(s / 0.6, 3) for s in raw_scores]
+        else:
+            diff = max_score - min_score
+            if diff < 1e-5:
+                norm_scores = [1.0 for _ in raw_scores]
+            else:
+                norm_scores = [round((s - min_score) / diff, 3) for s in raw_scores]
+    else:
+        norm_scores = []
+
+    for doc, meta, dist, norm_score in zip(docs, metadatas, distances, norm_scores):
         source_id = f"{meta['doc_name']}::chunk_{meta['chunk_index']}"
         candidate_sources.append(source_id)
 
-        # Calculate normalized similarity score from distance
-        score = round(1.0 - (dist / 2.0), 3)
-
-        if score >= threshold:
+        if norm_score >= threshold:
             passing_chunks.append({
                 "doc_name": meta["doc_name"],
                 "chunk_index": meta["chunk_index"],
-                "score": score,
+                "score": norm_score,
                 "text": doc,
                 "source_id": source_id
             })

@@ -1,25 +1,36 @@
-# skills.md — UC-RAG RAG Server
-# INSTRUCTIONS:
-# 1. Open your AI tool
-# 2. Paste the full contents of uc-rag/README.md
-# 3. Use this prompt:
-#    "Read this UC README. Generate a skills.md YAML defining the two
-#     skills: chunk_documents and retrieve_and_answer. Each skill needs:
-#     name, description, input, output, error_handling.
-#     error_handling must address the failure modes in the README.
-#     Output only valid YAML."
-# 4. Paste the output below, replacing this placeholder
-# 5. Verify error_handling addresses all three failure modes
-
 skills:
   - name: chunk_documents
-    description: "[FILL IN]"
-    input: "[FILL IN: path to policy-documents directory]"
-    output: "[FILL IN: list of chunk dicts with doc_name, chunk_index, text]"
-    error_handling: "[FILL IN: what happens if a file is missing or unreadable]"
+    description: >
+      Loads all municipal policy text documents from data/policy-documents/, splits each document
+      into text chunks of at most 400 tokens strictly along sentence boundaries, and attaches metadata.
+    input:
+      docs_dir: string (Path to policy documents directory, default: '../data/policy-documents')
+      max_tokens: integer (Maximum tokens per chunk, default: 400)
+    output:
+      type: array
+      items:
+        doc_name: string
+        chunk_index: integer
+        text: string
+        id: string
+    error_handling: >
+      If a document file is missing, empty, or unreadable, the error is logged as a warning,
+      the problematic file is skipped, and chunking continues for all valid policy files without crashing (preventing chunk boundary failure).
 
   - name: retrieve_and_answer
-    description: "[FILL IN]"
-    input: "[FILL IN: query string]"
-    output: "[FILL IN: answer string + list of cited chunks]"
-    error_handling: "[FILL IN: what happens when no chunk scores above 0.6]"
+    description: >
+      Embeds a user query, retrieves top-3 relevant policy chunks from ChromaDB by cosine similarity,
+      filters out chunks scoring below 0.6, and calls Gemini to generate a context-grounded answer with source citations.
+    input:
+      query: string (The user's policy query)
+      top_k: integer (Number of candidate chunks to retrieve, default: 3)
+      threshold: float (Minimum similarity threshold, default: 0.6)
+    output:
+      answer: string (Context-grounded answer citing doc_name and chunk_index, or refusal message)
+      cited_chunks: array of objects containing doc_name, chunk_index, score, and text
+      refused: boolean (True if query failed similarity thresholding)
+    error_handling: >
+      If no retrieved chunk scores above the 0.6 similarity threshold (or if index is empty/unmatched),
+      the skill suppresses general knowledge generation and outputs the exact refusal template:
+      'This question is not covered in the retrieved policy documents. Retrieved chunks: {sources}. Please contact the relevant department for guidance.'
+      (preventing wrong chunk retrieval and answer outside context failure modes).

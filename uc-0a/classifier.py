@@ -98,8 +98,8 @@ def init_gemini():
         logging.warning("GEMINI_API_KEY environment variable not set. Using smart heuristic classifier fallback.")
         return None
     genai.configure(api_key=api_key)
-    # Prefer non-deprecated flash models: gemini-2.0-flash or gemini-2.5-flash
-    for model_name in ["gemini-2.0-flash", "gemini-2.5-flash", "gemini-2.0-flash-lite", "gemini-1.5-pro"]:
+    # Prefer gemini-3.6-flash model
+    for model_name in ["gemini-3.6-flash", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-pro"]:
         try:
             return genai.GenerativeModel(
                 model_name=model_name,
@@ -108,7 +108,7 @@ def init_gemini():
         except Exception as err:
             sys.stderr.write(f"[DEBUG INIT] Model '{model_name}' creation error: {err}\n")
             continue
-    return genai.GenerativeModel("gemini-2.0-flash")
+    return genai.GenerativeModel("gemini-3.6-flash")
 
 def smart_fallback_classification(description: str, location: str = "", ward: str = "") -> Dict[str, Any]:
     """
