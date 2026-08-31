@@ -327,6 +327,8 @@ def query_public(question: str, llm_call=None) -> Dict[str, Any]:
     """Public function interface for UC-MCP module integration."""
     return retrieve_and_answer(question, llm_func=llm_call or call_llm)
 
+query = query_public
+
 def main():
     if sys.platform == "win32":
         try:

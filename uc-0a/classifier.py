@@ -98,8 +98,8 @@ def init_gemini():
         logging.warning("GEMINI_API_KEY environment variable not set. Using smart heuristic classifier fallback.")
         return None
     genai.configure(api_key=api_key)
-    # Prefer gemini-3.6-flash model
-    for model_name in ["gemini-3.6-flash", "gemini-2.0-flash", "gemini-2.5-flash", "gemini-1.5-pro"]:
+    # Prefer gemini-3.6-flash model confirmed via live API list
+    for model_name in ["gemini-3.6-flash", "gemini-3.5-flash", "gemini-2.5-flash"]:
         try:
             return genai.GenerativeModel(
                 model_name=model_name,

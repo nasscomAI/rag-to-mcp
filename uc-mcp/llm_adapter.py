@@ -31,8 +31,15 @@ def call_llm(prompt: str) -> str:
     """
     Call Gemini Flash with the given prompt.
     Returns the text response as a string.
+    Dynamically loads environment and checks GEMINI_API_KEY / GOOGLE_API_KEY at call time.
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         return (
             "[LLM NOT CONFIGURED] Set GEMINI_API_KEY environment variable.\n"
