@@ -31,8 +31,15 @@ def call_llm(prompt: str) -> str:
     """
     Call Gemini Flash with the given prompt.
     Returns the text response as a string.
+    Dynamically loads environment and checks GEMINI_API_KEY / GOOGLE_API_KEY at call time.
     """
-    api_key = os.environ.get("GEMINI_API_KEY")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         return (
             "[LLM NOT CONFIGURED] Set GEMINI_API_KEY environment variable.\n"
@@ -42,13 +49,20 @@ def call_llm(prompt: str) -> str:
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
-        response = model.generate_content(prompt)
-        return response.text
+        last_err = None
+        for model_name in ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.5-flash"]:
+            try:
+                model = genai.GenerativeModel(model_name)
+                response = model.generate_content(prompt)
+                return response.text
+            except Exception as e:
+                last_err = e
+                if "429" in str(e) or "quota" in str(e).lower():
+                    continue
+                return f"[LLM ERROR] {str(e)}"
+        return f"[LLM ERROR] {str(last_err)}"
     except ImportError:
         return "[ERROR] google-generativeai not installed. Run: pip3 install google-generativeai"
-    except Exception as e:
-        return f"[LLM ERROR] {str(e)}"
 
 
 # ══════════════════════════════════════════════════════════════════════
