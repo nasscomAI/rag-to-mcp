@@ -65,19 +65,30 @@ def get_collection(db_path: str = DEFAULT_DB_PATH):
 
 def call_llm(prompt: str) -> str:
     """Call Gemini Flash API with the prompt string."""
-    api_key = os.environ.get("GEMINI_API_KEY")
+    try:
+        from dotenv import load_dotenv
+        load_dotenv()
+    except ImportError:
+        pass
+    api_key = os.environ.get("GEMINI_API_KEY") or os.environ.get("GOOGLE_API_KEY")
     if not api_key:
         return (
             "[GEMINI_API_KEY NOT SET] Set GEMINI_API_KEY environment variable to get LLM response.\n"
             "Retrieved context provided:\n" + prompt
         )
-    try:
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-3.6-flash")
-        response = model.generate_content(prompt)
-        return response.text.strip()
-    except Exception as e:
-        return f"[LLM ERROR] Failed to generate response from Gemini: {e}"
+    genai.configure(api_key=api_key)
+    last_err = None
+    for model_name in ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.5-flash"]:
+        try:
+            model = genai.GenerativeModel(model_name)
+            response = model.generate_content(prompt)
+            return response.text.strip()
+        except Exception as e:
+            last_err = e
+            if "429" in str(e) or "quota" in str(e).lower():
+                continue
+            return f"[LLM ERROR] Failed to generate response from Gemini: {e}"
+    return f"[LLM ERROR] Failed to generate response from Gemini: {last_err}"
 
 def _split_sentences(text: str) -> List[str]:
     """Split text strictly on sentence boundaries."""

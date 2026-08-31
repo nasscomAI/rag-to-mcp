@@ -49,13 +49,20 @@ def call_llm(prompt: str) -> str:
     try:
         import google.generativeai as genai
         genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-3.6-flash")
-        response = model.generate_content(prompt)
-        return response.text
+        last_err = None
+        for model_name in ["gemini-3.6-flash", "gemini-2.5-flash", "gemini-3.5-flash"]:
+            try:
+                model = genai.GenerativeModel(model_name)
+                response = model.generate_content(prompt)
+                return response.text
+            except Exception as e:
+                last_err = e
+                if "429" in str(e) or "quota" in str(e).lower():
+                    continue
+                return f"[LLM ERROR] {str(e)}"
+        return f"[LLM ERROR] {str(last_err)}"
     except ImportError:
         return "[ERROR] google-generativeai not installed. Run: pip3 install google-generativeai"
-    except Exception as e:
-        return f"[LLM ERROR] {str(e)}"
 
 
 # ══════════════════════════════════════════════════════════════════════
