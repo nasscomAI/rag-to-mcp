@@ -44,13 +44,10 @@ from llm_adapter import call_llm
 TOOL_DEFINITION = {
     "name": "query_policy_documents",
     "description": (
-        # FILL IN: Describe exactly what this tool covers and what it does not.
-        # Bad:  "Answers questions about policies"
-        # Good: "Answers questions about CMC HR Leave Policy, IT Acceptable Use
-        #        Policy, and Finance Reimbursement Policy only. Returns cited
-        #        answers grounded in retrieved document chunks. Returns a refusal
-        #        for questions outside these three documents."
-        "[FILL IN: specific scope + what it refuses]"
+        "Answers questions about CMC HR Leave Policy, IT Acceptable Use "
+        "Policy, and Finance Reimbursement Policy only. Returns cited "
+        "answers grounded in retrieved document chunks. Returns a refusal "
+        "for questions outside these three documents (e.g. Budget forecast)."
     ),
     "inputSchema": {
         "type": "object",
@@ -70,16 +67,30 @@ def query_policy_documents(question: str) -> dict:
     """
     Call the RAG server with the question.
     Return MCP content format: {"content": [...], "isError": bool}
-
-    Error handling:
-    - If RAG refuses (no chunks above threshold) → isError: True
-    - If RAG raises exception → isError: True with error message
     """
-    raise NotImplementedError(
-        "Implement query_policy_documents using your AI tool.\n"
-        "Hint: call rag_query(question, llm_call=call_llm), "
-        "check result['refused'], format as MCP content response."
-    )
+    try:
+        result = rag_query(question, llm_call=call_llm)
+        is_error = result.get("refused", False)
+        
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": json.dumps(result)
+                }
+            ],
+            "isError": is_error
+        }
+    except Exception as e:
+        return {
+            "content": [
+                {
+                    "type": "text",
+                    "text": str(e)
+                }
+            ],
+            "isError": True
+        }
 
 
 # ── SKILL: serve_mcp ─────────────────────────────────────────────────────────
@@ -87,20 +98,69 @@ class MCPHandler(BaseHTTPRequestHandler):
     """
     HTTP request handler implementing JSON-RPC 2.0.
     Handles POST requests to / with JSON-RPC body.
-
-    Implement:
-    - tools/list  → return TOOL_DEFINITION
-    - tools/call  → call query_policy_documents, return result
-    - unknown methods → JSON-RPC error -32601
     """
 
     def do_POST(self):
-        raise NotImplementedError(
-            "Implement do_POST using your AI tool.\n"
-            "Hint: read Content-Length, parse JSON body, "
-            "dispatch on method, write JSON-RPC response.\n"
-            "Return HTTP 200 for all JSON-RPC responses including errors."
-        )
+        content_length = int(self.headers.get('Content-Length', 0))
+        post_data = self.rfile.read(content_length)
+        
+        try:
+            req = json.loads(post_data.decode('utf-8'))
+        except json.JSONDecodeError:
+            self._send_response(500, {"jsonrpc": "2.0", "error": {"code": -32700, "message": "Parse error"}, "id": None})
+            return
+            
+        req_id = req.get("id")
+        method = req.get("method")
+        
+        if method == "tools/list":
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "result": {
+                    "tools": [TOOL_DEFINITION]
+                }
+            }
+        elif method == "tools/call":
+            params = req.get("params", {})
+            name = params.get("name")
+            arguments = params.get("arguments", {})
+            
+            if name == "query_policy_documents":
+                question = arguments.get("question")
+                if not question:
+                    resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "error": {"code": -32602, "message": "Invalid params: missing question"}
+                    }
+                else:
+                    tool_result = query_policy_documents(question)
+                    resp = {
+                        "jsonrpc": "2.0",
+                        "id": req_id,
+                        "result": tool_result
+                    }
+            else:
+                resp = {
+                    "jsonrpc": "2.0",
+                    "id": req_id,
+                    "error": {"code": -32601, "message": f"Method not found: unknown tool {name}"}
+                }
+        else:
+            resp = {
+                "jsonrpc": "2.0",
+                "id": req_id,
+                "error": {"code": -32601, "message": f"Method not found: {method}"}
+            }
+            
+        self._send_response(200, resp)
+
+    def _send_response(self, status, json_resp):
+        self.send_response(status)
+        self.send_header('Content-type', 'application/json')
+        self.end_headers()
+        self.wfile.write(json.dumps(json_resp).encode('utf-8'))
 
     def log_message(self, format, *args):
         # Suppress default HTTP logging — use print for clarity
