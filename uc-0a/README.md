@@ -85,8 +85,8 @@ uc-0a/results_[your-city].csv
 
 ```bash
 cd uc-0a
-python3 classifier.py --input ../data/city-test-files/test_pune.csv \
-                      --output results_pune.csv
+python3 classifier.py --input ../data/city-test-files/test_kolkata.csv \
+                      --output results_kolkata.csv
 ```
 
 ---
