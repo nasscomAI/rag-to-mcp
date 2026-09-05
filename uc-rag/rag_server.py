@@ -92,11 +92,15 @@ def _content_tokens(text: str) -> set[str]:
 
 
 def _heading_overlap(query: str, heading: str) -> float:
-    """Share of query tokens that appear in the section heading (metadata)."""
-    q_words = _content_tokens(query)
-    if not q_words:
+    """Share of heading tokens that also appear in the query.
+
+    Denominator is the heading, not the query, so extra query words
+    (e.g. "from home") do not dilute a genuine heading match.
+    """
+    h_words = _content_tokens(heading)
+    if not h_words:
         return 0.0
-    return len(q_words & _content_tokens(heading)) / len(q_words)
+    return len(_content_tokens(query) & h_words) / len(h_words)
 
 
 def _cosine_similarity(distance: float) -> float:
