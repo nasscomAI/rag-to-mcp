@@ -1,102 +1,88 @@
 """
 llm_adapter.py — Swappable LLM Call
-Default: Google Gemini (free tier)
-Alternatives: Claude, OpenAI — uncomment the relevant section
+Default: Google Gemini via google-genai (free tier)
+Loads GEMINI_API_KEY from .env in project root when not set in the environment.
 
-SETUP (Gemini default):
+SETUP:
   1. Get a free API key at https://aistudio.google.com/app/apikey
-  2. Set environment variable:
-       export GEMINI_API_KEY="your-key-here"   (Mac/Linux)
-       set GEMINI_API_KEY=your-key-here        (Windows CMD)
-  3. Install:
-       pip3 install google-generativeai
-
-ALTERNATIVE — Claude:
-  export ANTHROPIC_API_KEY="your-key-here"
-  pip3 install anthropic
-  Uncomment the Claude section below and comment out the Gemini section.
-
-ALTERNATIVE — OpenAI:
-  export OPENAI_API_KEY="your-key-here"
-  pip3 install openai
-  Uncomment the OpenAI section below and comment out the Gemini section.
+  2. Add to rag-to-mcp/.env or nasscom/.env:
+       GEMINI_API_KEY=your-key-here
+  3. Install: pip install google-genai
 """
 
 import os
+import time
+from pathlib import Path
 
-# ══════════════════════════════════════════════════════════════════════
-# GEMINI (DEFAULT)
-# ══════════════════════════════════════════════════════════════════════
+_MODEL = "gemini-3.5-flash-lite"
+
+
+def _load_env() -> None:
+    """Load GEMINI_API_KEY from .env files if not already set."""
+    if os.environ.get("GEMINI_API_KEY"):
+        return
+
+    candidates = [
+        Path(__file__).resolve().parents[1] / ".env",  # rag-to-mcp/.env
+        Path(__file__).resolve().parents[2] / ".env",  # nasscom/.env
+    ]
+    for env_path in candidates:
+        if not env_path.is_file():
+            continue
+        for line in env_path.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, _, value = line.partition("=")
+            key, value = key.strip(), value.strip().strip("'\"")
+            if key and key not in os.environ:
+                os.environ[key] = value
+        if os.environ.get("GEMINI_API_KEY"):
+            return
+
+
 def call_llm(prompt: str) -> str:
-    """
-    Call Gemini Flash with the given prompt.
-    Returns the text response as a string.
-    """
+    """Call Gemini with the given prompt. Returns the text response."""
+    _load_env()
     api_key = os.environ.get("GEMINI_API_KEY")
     if not api_key:
         return (
-            "[LLM NOT CONFIGURED] Set GEMINI_API_KEY environment variable.\n"
+            "[LLM NOT CONFIGURED] Set GEMINI_API_KEY in .env or the environment.\n"
             "Get a free key at https://aistudio.google.com/app/apikey\n\n"
             "Prompt that would have been sent:\n" + prompt[:500] + "..."
         )
+
     try:
-        import google.generativeai as genai
-        genai.configure(api_key=api_key)
-        model = genai.GenerativeModel("gemini-1.5-flash")
-        response = model.generate_content(prompt)
-        return response.text
+        from google import genai
+        from google.genai import types
+
+        client = genai.Client(api_key=api_key)
+        config = types.GenerateContentConfig(
+            automatic_function_calling=types.AutomaticFunctionCallingConfig(
+                disable=True
+            )
+        )
+        last_error = None
+        for attempt in range(3):
+            try:
+                response = client.models.generate_content(
+                    model=_MODEL,
+                    contents=prompt,
+                    config=config,
+                )
+                time.sleep(0.5)
+                return response.text.strip()
+            except Exception as exc:
+                last_error = exc
+                if attempt < 2:
+                    time.sleep(2 ** attempt)
+        return f"[LLM ERROR] {last_error}"
     except ImportError:
-        return "[ERROR] google-generativeai not installed. Run: pip3 install google-generativeai"
+        return "[ERROR] google-genai not installed. Run: pip install google-genai"
     except Exception as e:
         return f"[LLM ERROR] {str(e)}"
 
 
-# ══════════════════════════════════════════════════════════════════════
-# CLAUDE (ALTERNATIVE — uncomment to use)
-# ══════════════════════════════════════════════════════════════════════
-# def call_llm(prompt: str) -> str:
-#     api_key = os.environ.get("ANTHROPIC_API_KEY")
-#     if not api_key:
-#         return "[LLM NOT CONFIGURED] Set ANTHROPIC_API_KEY environment variable."
-#     try:
-#         import anthropic
-#         client = anthropic.Anthropic(api_key=api_key)
-#         message = client.messages.create(
-#             model="claude-3-haiku-20240307",
-#             max_tokens=1024,
-#             messages=[{"role": "user", "content": prompt}]
-#         )
-#         return message.content[0].text
-#     except ImportError:
-#         return "[ERROR] anthropic not installed. Run: pip3 install anthropic"
-#     except Exception as e:
-#         return f"[LLM ERROR] {str(e)}"
-
-
-# ══════════════════════════════════════════════════════════════════════
-# OPENAI (ALTERNATIVE — uncomment to use)
-# ══════════════════════════════════════════════════════════════════════
-# def call_llm(prompt: str) -> str:
-#     api_key = os.environ.get("OPENAI_API_KEY")
-#     if not api_key:
-#         return "[LLM NOT CONFIGURED] Set OPENAI_API_KEY environment variable."
-#     try:
-#         from openai import OpenAI
-#         client = OpenAI(api_key=api_key)
-#         response = client.chat.completions.create(
-#             model="gpt-4o-mini",
-#             messages=[{"role": "user", "content": prompt}]
-#         )
-#         return response.choices[0].message.content
-#     except ImportError:
-#         return "[ERROR] openai not installed. Run: pip3 install openai"
-#     except Exception as e:
-#         return f"[LLM ERROR] {str(e)}"
-
-
-# ══════════════════════════════════════════════════════════════════════
-# TEST
-# ══════════════════════════════════════════════════════════════════════
 if __name__ == "__main__":
     print("Testing LLM adapter...")
     result = call_llm("Say 'LLM adapter working' and nothing else.")

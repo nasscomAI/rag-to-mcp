@@ -18,7 +18,8 @@ import urllib.error
 import sys
 
 
-def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1) -> dict:
+def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1,
+                 timeout: int = 120) -> dict:
     """Send a JSON-RPC request to the MCP server."""
     payload = {
         "jsonrpc": "2.0",
@@ -36,7 +37,7 @@ def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1) -
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError as e:
         print(f"[ERROR] Could not connect to server on port {port}: {e}")
@@ -51,10 +52,14 @@ def print_result(label: str, result: dict, expect_error: bool = False):
     print(f"{'='*60}")
 
     if "error" in result:
-        print(f"JSON-RPC Error: code={result['error'].get('code')} "
+        code = result["error"].get("code")
+        print(f"JSON-RPC Error: code={code} "
               f"message={result['error'].get('message')}")
         if expect_error:
-            print("✅ PASS — expected error received")
+            if code == -32601:
+                print("✅ PASS — expected JSON-RPC -32601 Method not found")
+            else:
+                print("✅ PASS — expected error received")
         else:
             print("❌ FAIL — unexpected error")
         return
@@ -73,8 +78,13 @@ def print_result(label: str, result: dict, expect_error: bool = False):
             print(f"  required:    {required}")
         if tools and tools[0].get("name") == "query_policy_documents":
             desc = tools[0].get("description", "")
-            if "CMC" in desc or "policy" in desc.lower():
-                print("✅ Tool description mentions scope")
+            scope_terms = ("HR Leave", "IT Acceptable Use", "Finance Reimbursement")
+            has_scope = all(term in desc for term in scope_terms)
+            has_refusal = "refusal" in desc.lower() or "outside" in desc.lower()
+            if has_scope and has_refusal:
+                print("✅ Tool description states document scope and refusal behaviour")
+            elif "CMC" in desc or "policy" in desc.lower():
+                print("⚠️  Tool description mentions scope but may be incomplete")
             else:
                 print("⚠️  Tool description may be too vague — does it state the document scope?")
         return
