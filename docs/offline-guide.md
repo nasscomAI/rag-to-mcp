@@ -21,8 +21,11 @@ Use this guide to complete or repeat any part of the workshop on your own, witho
 ### Install dependencies
 
 ```bash
-pip3 install sentence-transformers chromadb google-generativeai
+pip3 install sentence-transformers chromadb google-genai tiktoken
 ```
+
+`google-generativeai` is deprecated (EOL 30 Nov 2025). Use `google-genai`:
+https://github.com/google-gemini/deprecated-generative-ai-python
 
 ### Pre-download the embedding model (one time, ~80MB)
 

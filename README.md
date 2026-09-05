@@ -27,7 +27,7 @@ policy documents that test UC-0A's edge cases.
 |---|---|---|
 | Embedder | sentence-transformers `all-MiniLM-L6-v2` | Local, no API key, ~80MB one-time download |
 | Vector store | ChromaDB | pip install, no binary deps, works offline |
-| LLM | Gemini free tier (swappable) | Free API key, no credit card, fast |
+| LLM | Gemini free tier via `google-genai` (swappable) | Free API key, no credit card, fast |
 | MCP transport | Plain HTTP + JSON-RPC | No SDK — you see the raw protocol |
 | Framework | R.I.C.E + CRAFT | Prompt discipline applied at every layer |
 
@@ -38,8 +38,13 @@ policy documents that test UC-0A's edge cases.
 **Install before the session — not during:**
 
 ```bash
-pip3 install sentence-transformers chromadb google-generativeai
+pip3 install sentence-transformers chromadb google-genai tiktoken
 ```
+
+> **`google-generativeai` is deprecated.** Support ended 30 November 2025.
+> Use [`google-genai`](https://github.com/googleapis/python-genai) (the unified
+> Google Gen AI SDK). See the [legacy SDK notice](https://github.com/google-gemini/deprecated-generative-ai-python)
+> and the [migration guide](https://ai.google.dev/gemini-api/docs/migrate).
 
 **Get a Gemini API key (free, no credit card):**
 1. Go to https://aistudio.google.com/app/apikey
@@ -51,6 +56,7 @@ pip3 install sentence-transformers chromadb google-generativeai
 python3 --version                    # Must be 3.9+
 python3 -c "import chromadb; print('ChromaDB OK')"
 python3 -c "from sentence_transformers import SentenceTransformer; print('ST OK')"
+python3 -c "from google import genai; print('google-genai OK')"
 ```
 
 See `docs/pre-session-install.md` for the full setup checklist.
@@ -80,7 +86,7 @@ RAG-to-MCP/
 │   ├── skills.md       generate from README using AI
 │   ├── mcp_server.py   build using AI
 │   ├── test_client.py  pre-built — do not modify
-│   └── llm_adapter.py  Gemini default — swap to Claude/OpenAI here
+│   └── llm_adapter.py  Gemini via google-genai — swap to Claude/OpenAI here
 │
 ├── data/
 │   ├── city-test-files/    test_pune.csv · test_hyderabad.csv · etc.
