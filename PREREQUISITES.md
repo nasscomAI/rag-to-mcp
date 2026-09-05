@@ -24,8 +24,9 @@ For step-by-step install instructions, see [docs/pre-session-install.md](./docs/
     - Verify: `python3 --version`
 - **Git**: Must be installed.
     - Verify: `git --version`
-- **Python Packages**: `sentence-transformers`, `chromadb`, `google-generativeai`
-    - Install: `pip3 install sentence-transformers chromadb google-generativeai`
+- **Python Packages**: `sentence-transformers`, `chromadb`, `google-genai`, `tiktoken`
+    - Install: `pip3 install sentence-transformers chromadb google-genai tiktoken`
+    - Do **not** install `google-generativeai` — that SDK is [deprecated](https://github.com/google-gemini/deprecated-generative-ai-python) (EOL 30 Nov 2025). Use [`google-genai`](https://github.com/googleapis/python-genai).
     - Verify: `python3 -c "import chromadb; print('ChromaDB OK')"`
     - Verify: `python3 -c "from sentence_transformers import SentenceTransformer; print('ST OK')"`
 - **Gemini API Key** (free, no credit card):

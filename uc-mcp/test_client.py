@@ -18,7 +18,8 @@ import urllib.error
 import sys
 
 
-def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1) -> dict:
+def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1,
+                 timeout: int = 120) -> dict:
     """Send a JSON-RPC request to the MCP server."""
     payload = {
         "jsonrpc": "2.0",
@@ -36,7 +37,7 @@ def jsonrpc_call(port: int, method: str, params: dict = None, req_id: int = 1) -
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
     except urllib.error.URLError as e:
         print(f"[ERROR] Could not connect to server on port {port}: {e}")

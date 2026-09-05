@@ -23,15 +23,20 @@ Run all three install commands. Do not skip any.
 ```bash
 pip3 install sentence-transformers
 pip3 install chromadb
-pip3 install google-generativeai
+pip3 install google-genai
+pip3 install tiktoken
 ```
+
+The old `google-generativeai` package is [deprecated](https://github.com/google-gemini/deprecated-generative-ai-python)
+(support ended 30 November 2025). Install [`google-genai`](https://github.com/googleapis/python-genai)
+instead. Migration notes: https://ai.google.dev/gemini-api/docs/migrate
 
 **Verify each installed correctly:**
 
 ```bash
 python3 -c "from sentence_transformers import SentenceTransformer; print('sentence-transformers OK')"
 python3 -c "import chromadb; print('chromadb OK')"
-python3 -c "import google.generativeai; print('google-generativeai OK')"
+python3 -c "from google import genai; print('google-genai OK')"
 ```
 
 All three must print OK. If any fail, re-run the pip3 install for that package.
@@ -83,10 +88,13 @@ $env:GEMINI_API_KEY="your-key-here"
 **Test it:**
 ```bash
 python3 -c "
-import os, google.generativeai as genai
-genai.configure(api_key=os.environ['GEMINI_API_KEY'])
-m = genai.GenerativeModel('gemini-1.5-flash')
-r = m.generate_content('Say: Gemini API working')
+import os
+from google import genai
+client = genai.Client(api_key=os.environ['GEMINI_API_KEY'])
+r = client.models.generate_content(
+    model='gemini-3.5-flash-lite',
+    contents='Say: Gemini API working',
+)
 print(r.text)
 "
 ```
@@ -95,7 +103,7 @@ Must print something containing "Gemini API working".
 
 > **Alternative LLMs:** If you have a Claude or OpenAI API key, you can
 > use those instead. See `uc-mcp/llm_adapter.py` for instructions.
-> You still need `google-generativeai` installed even if switching LLMs.
+> You still need `google-genai` installed even if switching LLMs in `llm_adapter.py`.
 
 ---
 
@@ -165,7 +173,7 @@ v = sys.version_info
 checks.append(('Python 3.9+', v >= (3,9), f'{v.major}.{v.minor}'))
 
 # Packages
-for pkg in ['sentence_transformers','chromadb','google.generativeai']:
+for pkg in ['sentence_transformers','chromadb','google.genai']:
     try:
         __import__(pkg)
         checks.append((pkg, True, 'installed'))
