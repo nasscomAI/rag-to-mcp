@@ -2,10 +2,12 @@ skills:
   - name: chunk_documents
     description: >
       Loads all policy documents from data/policy-documents/ and splits each
-      into chunks of maximum 400 tokens on sentence boundaries. Prevents chunk
-      boundary failure by never splitting mid-sentence so complete obligations
-      (e.g. HR clause 5.2) stay in one chunk. Returns chunks with metadata
-      required for citation and document-level retrieval filters.
+      into section-level chunks of maximum 400 tokens (tiktoken), keeping
+      numbered clauses in the same section together. Prevents chunk boundary
+      failure by never splitting mid-sentence so complete obligations
+      (e.g. HR clause 5.2 inside Leave Without Pay) stay in one chunk. Returns
+      chunks with metadata required for citation and document-level retrieval
+      filters.
     input:
       type: directory
       path: data/policy-documents/

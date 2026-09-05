@@ -19,10 +19,11 @@ intent: >
 context: >
   Allowed sources: retrieved chunks from data/policy-documents/ only —
   policy_hr_leave.txt, policy_it_acceptable_use.txt, and
-  policy_finance_reimbursement.txt — after sentence-aware chunking (max 400
-  tokens, never mid-sentence), embedding with sentence-transformers, and
-  ChromaDB cosine retrieval. Allowed context for generation is exclusively
-  chunks that score at or above similarity 0.6. Excluded: general knowledge,
+  policy_finance_reimbursement.txt — after structure-aware section chunking
+  (max 400 tiktoken tokens, never mid-sentence), embedding with local
+  sentence-transformers all-MiniLM-L6-v2, and ChromaDB cosine retrieval.
+  Allowed context for generation is exclusively chunks that score at or
+  above similarity 0.6. Excluded: general knowledge,
   "standard practice" filler, unretrieved sections of the same document,
   other departments' policies, and any merge of chunks from different
   documents into one answer. If a query spans two documents, retrieve and
