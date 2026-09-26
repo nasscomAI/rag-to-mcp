@@ -286,6 +286,27 @@ def naive_query(query: str, docs_dir: str, llm_call):
     return llm_call(prompt)
 
 
+# ── PUBLIC QUERY INTERFACE (called by UC-MCP) ────────────────────────────────
+
+def query(question: str, llm_call=None, db_path: str = None) -> dict:
+    """
+    Public interface for UC-MCP to call.
+    Returns {answer, cited_chunks, refused}
+    """
+    if db_path is None:
+        db_path = os.path.join(os.path.dirname(__file__), "chroma_db")
+    collection = get_collection(db_path)
+    if collection is None:
+        raise RuntimeError(
+            "Index not built. Run: python3 rag_server.py --build-index"
+        )
+    embedder = get_embedder()
+    if llm_call is None:
+        def llm_call(prompt):
+            return f"[LLM NOT CONFIGURED] Prompt:\n{prompt[:500]}..."
+    return retrieve_and_answer(question, collection, embedder, llm_call)
+
+
 # ── MAIN ─────────────────────────────────────────────────────────────────────
 
 def main():
